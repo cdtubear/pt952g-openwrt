@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths:
-      - 'rtl960x/**'
-      - '.github/workflows/build.yml'
 
 jobs:
   build:
