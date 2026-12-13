@@ -116,9 +116,10 @@
 };
 
 &pcie0 {
-	status = "okay";
+	/* bring-up: link training fails and stalls the second controller, keep off */
+	status = "disabled";
 };
 
 &pcie1 {
-	status = "okay";
+	status = "disabled";
 };
