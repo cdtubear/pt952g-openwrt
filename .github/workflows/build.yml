@@ -66,18 +66,12 @@ jobs:
 
       - name: Inspect images
         run: |
+          set -e
           ls -lh openwrt/bin/targets/realtek/rtl960x/
           for f in openwrt/bin/targets/realtek/rtl960x/*initramfs-kernel.bin; do
             echo "== $f"
-            python3 - "$f" <<'PY'
-          import sys, struct
-          p = sys.argv[1]
-          d = open(p, 'rb').read(64)
-          magic, hcrc, ts, size, load, ep, dcrc, os_, arch, type_, comp = struct.unpack('>IIIIIIIBBBB', d[:32])
-          name = d[32:64].split(b'\x00')[0].decode(errors='replace')
-          print('magic=0x%08x size=%d load=0x%08x entry=0x%08x os=%d arch=%d type=%d comp=%d name=%s'
-                % (magic, size, load, ep, os_, arch, type_, comp, name))
-          PY
+            od -An -tx1 -N 6 "$f"
+            echo "   (27 05 19 56 = uImage magic, 0x19=os linux, 0x05=arch mips)"
           done
 
       - name: Upload firmware
