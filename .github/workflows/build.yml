@@ -45,10 +45,17 @@ jobs:
       - name: Clone OpenWrt main
         id: owrt
         run: |
-          git clone --depth 1 https://github.com/openwrt/openwrt.git openwrt || \
-          git clone --depth 1 https://git.openwrt.org/openwrt/openwrt.git openwrt
-          echo "sha=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          git -C openwrt log --oneline -1
+          # dl/ cache may already have created ./openwrt, so clone into the
+          # existing directory instead of failing on a non-empty target
+          mkdir -p openwrt && cd openwrt
+          git init -q .
+          git remote add origin https://github.com/openwrt/openwrt.git 2>/dev/null || \
+            git remote set-url origin https://github.com/openwrt/openwrt.git
+          git fetch --depth 1 origin main || \
+            git fetch --depth 1 https://git.openwrt.org/openwrt/openwrt.git main
+          git checkout -q -f FETCH_HEAD
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git log --oneline -1
 
       - name: Restore toolchain / host tools
         uses: actions/cache@v4
