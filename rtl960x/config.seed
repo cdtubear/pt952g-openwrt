@@ -1,0 +1,3 @@
+CONFIG_TARGET_realtek=y
+CONFIG_TARGET_realtek_rtl960x=y
+CONFIG_TARGET_realtek_rtl960x_DEVICE_yhtc_pt952g=y

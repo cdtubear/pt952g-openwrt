@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+//
+// Youhua (YHTC) PT952G / board PT936G REV1.0
+// SoC: Realtek RTL9603C (MIPS interAptiv, CPU0 950MHz / CPU1 500MHz)
+// RAM: 256MB DDR3   NAND: 256MB SPI-NAND (128K erase, 2K page)
+
+/dts-v1/;
+
+#include "rtl960x.dtsi"
+
+/ {
+	compatible = "yhtc,pt952g", "realtek,rtl960x-soc";
+	model = "YHTC PT952G";
+};
+
+&chosen {
+	bootargs = "console=ttyS0,115200 earlycon";
+};
+
+&ecc0 {
+	status = "okay";
+};
+
+&snand {
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+
+		nand-ecc-engine = <&ecc0>;
+		nand-ecc-strength = <6>;
+		nand-ecc-step-size = <512>;
+		nand-ecc-algo = "bch";
+		nand-ecc-placement = "oob";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0xc0000>;
+				read-only;
+			};
+
+			partition@c0000 {
+				label = "u-boot-env";
+				reg = <0xc0000 0x20000>;
+			};
+
+			partition@e0000 {
+				label = "u-boot-env2";
+				reg = <0xe0000 0x20000>;
+			};
+
+			partition@100000 {
+				label = "config";
+				reg = <0x100000 0xb00000>;
+			};
+
+			/* bank A - stock firmware, never touched */
+			partition@c00000 {
+				label = "k0";
+				reg = <0xc00000 0x800000>;
+				read-only;
+			};
+
+			partition@1400000 {
+				label = "r0";
+				reg = <0x1400000 0x1780000>;
+				read-only;
+			};
+
+			/* bank B - OpenWrt target */
+			partition@2b80000 {
+				label = "k1";
+				reg = <0x2b80000 0x800000>;
+			};
+
+			partition@3380000 {
+				label = "r1";
+				reg = <0x3380000 0x1780000>;
+			};
+
+			partition@4b00000 {
+				label = "osgi";
+				reg = <0x4b00000 0x3000000>;
+				read-only;
+			};
+
+			partition@7b00000 {
+				label = "app";
+				reg = <0x7b00000 0x8000000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&mdio_ctrl {
+	PHY_C22(0, 0)
+	PHY_C22(1, 1)
+	PHY_C22(2, 2)
+	PHY_C22(3, 3)
+};
+
+&switch0 {
+	ethernet-ports {
+		SWITCH_PORT(0, 1, internal)
+		SWITCH_PORT(1, 2, internal)
+		SWITCH_PORT(2, 3, internal)
+		SWITCH_PORT(3, 4, internal)
+	};
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+};
