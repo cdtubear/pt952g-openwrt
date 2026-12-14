@@ -638,3 +638,75 @@ usb 2-1: Product: Speed SD 3.1 / Manufacturer: Move
 - **原厂 `irq` 日志不是 hwirq**，是虚拟号，必须用多个已知设备反推偏移，不能凭"看起来像 +8"就套。
 - **热插拔失灵 + 已插设备能认 + 传输极慢**，这三个症状同时出现，优先怀疑收不到中断，而不是 PHY 或供电。
 - 判断 host 侧是否正常，最快的办法是**同一硬件跑原厂固件**，一次就把"硬件坏"这条分支砍掉。
+---
+
+## 第 29 版（2026-12-15 上午，当前实机版本）
+
+### 8. kmod 为什么一直进不了镜像（总根因链，已全部踩平）
+
+这一条是整轮最大的工程收获。前 28 版所有"加了驱动却没生效"的失败，根因按顺序是：
+
+1. **串口 YMODEM 只写 k1（内核），rootfs 从来没更新过**。任何 kmod 都在 rootfs 里，所以无论 `.config` 怎么改都不可能出现在系统里。→ 解决方案：`_deploy/flash3.ps1`，一次 U-Boot 会话顺序烧两个镜像：内核 → k1（`0x2b80000` / `0x800000`）、rootfs → mtd7（`0x3380000` / `0x1780000`），每个都走 `crc32 源 → spi_nand erase → write → read 0x86000000 → crc32 目标` 全流程校验。
+2. **这版 OpenWrt 用 apk 而不是 opkg**，`DEVICE_PACKAGES` 只喂 image builder，不编包；`CONFIG_PACKAGE_kmod-*` 会掉进依赖地狱：
+   - `kmod-usb-serial-option` 缺 `option.ko`（内核 `.config` 没刷新）；删内核 `.config` 又会让 make 报 `No rule to make target`；
+   - `kmod-usb-net` 依赖 `kmod-usb-core`，但 **`CONFIG_USB=y`（内建）时该包根本不存在**，我加的占位包会被真 KernelPackage 覆盖；`kmod-usb-common` / `kmod-nls-base` 同理。
+   - 用 `_deploy/fix_usbdeps.py` 把 `usb.mk` 里 `usb-core` 对 `kmod-usb-common` 与 `$(call AddDepends/nls)` 的依赖删掉。
+   - 改内核配置会改变 kernel hash → 旧 `.apk` 全部报 `breaks: kernel-6.18.67~<hash>`，必须删 `bin/targets/realtek/rtl960x/packages/*.apk` 与 `ipkg-mips_24kc/kmod-*` 重编。
+3. **第 27 版"编译失败"是假失败**：`find: The relative path 'Data/Default/connector_runtime/shims' is included in the PATH` —— **WSL 继承了 Windows 的 PATH**，`package/install` 阶段的 `find -execdir` 直接报错。修法：`env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin make -j14 V=s`。
+
+**最终采用的最干净方案（绕开所有 kmod 打包）**：
+
+- 12 个 `.ko` 直接放进 target 覆盖层 `target/linux/realtek/rtl960x/base-files/lib/modules/6.18.67/`（`_deploy/setup_usbmods2.sh` + `_deploy/cp_cdc.sh`；注意 `cdc-acm.ko` / `cdc-wdm.ko` 是**连字符**命名）；
+- 写 `base-files/etc/init.d/usbmodem`（`START=39`，逐条 `insmod`，因为 rootfs 里没有 depmod 索引）；
+- 在 `target/linux/realtek/rtl960x/config-6.18` **钉住 12 个内核符号**为 `=m`（`CONFIG_MII`、`USB_USBNET`、`USB_NET_CDCETHER`、`USB_NET_RNDIS_HOST`、`USB_NET_CDC_NCM`、`USB_NET_QMI_WWAN`、`USB_NET_CDC_MBIM`、`USB_ACM`、`USB_WDM`、`USB_SERIAL`、`USB_SERIAL_WWAN`、`USB_SERIAL_OPTION`），`.config` 里所有 `CONFIG_PACKAGE_kmod-usb-*` / `usb-modeswitch` / `kmod-mii` / `kmod-nls-base` 全部注释掉。
+
+**验收方法（血泪）**：镜像大小不变不代表没改，root 在 tar 里固定 3 670 020 字节，必须
+
+```bash
+unsquashfs -l sysupgrade-yhtc_pt952g/root | grep modules/6.18.67
+```
+
+烧写后 `ls /lib/modules/6.18.67/*.ko | wc -l` → **50**。
+
+**已知遗留 bug**：`cdc_mbim` / `qmi_wwan` 在 dmesg 里报 `Unknown symbol usb_cdc_wdm_register (err -2)` —— `init.d/usbmodem` 里 `cdc-wdm` 排在它们之后加载，调换顺序即可（尚未改，本机不用这两个驱动，不影响 RNDIS）。
+
+### 9. 4G 棒：从"完全看不见"到"认得出但每 4 秒自复位"
+
+第 29 版起来后插上 4G 棒，dmesg 稳定复现这个循环：
+
+```
+usb 1-1: new high-speed USB device number N using ehci-platform
+usb 1-1: New USB device found, idVendor=19d2, idProduct=0581
+usb 1-1: Product: SZXF Mobile Boardband
+rndis_host 1-1:1.0 eth1: register 'rndis_host' ..., ZTE RNDIS device, 34:4b:50:00:00:00
+... 3~12 秒后 ...
+usb 1-1: USB disconnect, device number N
+rndis_host 1-1:1.0 eth1: unregister ...
+```
+
+关键判据：
+
+- 掉线前**没有任何 USB 错误码**（没有 `-71`、没有 `device descriptor read`、没有 `reset`），是设备自己从总线上消失 → 设备侧自我复位。
+- `cat /sys/kernel/debug/usb/devices`：`#Ifs=7`、`MxPwr=500mA`，if0/if1 被 `rndis_host` 接管，if2/if3（vendor ff）无驱动。
+- 把 `rndis_host` 从接口上 `unbind` 后，循环照旧 → **不是驱动交互触发的**。
+- 同一端口插 U 盘（`346d:5678`，100mA 级）能稳定数分钟 → **USB 总线本身没问题**。
+- 结论：棒子每 4 秒自己掉一次，最可能是 **500mA 供电拉不起来 / 内部看门狗**，软件侧已无手段。
+
+下一步（需要动手）：换**带外部供电的 USB HUB** 复测；或换一根已知在 PC 上稳定的上网棒。两者都能一票定性。
+
+### 10. LAN 数据面：链路通、双向零帧（未解）
+
+用户在「1-千兆」(lan1) 和「3-百兆」(lan3) 都试过，都拿不到 IP。系统侧结论：
+
+- **链路层正常**：`lan3` `carrier=1`，`ethtool lan3` 显示 `Link is Up - 100Mbps/Full`，PC 侧网卡也是 Up/100M。
+- **双向零流量**：交换机 MIB `tx_packets: 113~139`、`rx_packets: 0`；`etherStatsCrcAlignErrors/DropEvents/PortInDiscards` 全 0（不是被过滤）；`/sys/class/net/{lan1..lan4}/statistics/rx_packets` 与 `eth0` 全 0；PC 侧 20 秒 `ReceivedBytes` 增量 0 而 `SentBytes` 增量 342（PC 确实在发 DHCP）；`logread` 里一条 `DHCPDISCOVER` 都没有。
+- **已排除**：① 插错口；② VLAN 过滤（`vlan_filtering=0` 后依旧）；③ 每端口最大接收帧长（`0x1b011028/2c/30/34/38/4c` 全 `0x5f6`=1526，port0 `0x3ff0`）；④ 端口能力寄存器（port2 `FORCE_P_ABLTY(0x30001d4)=0`、`ABLTY_FORCE_MODE(0x3000240)=0`；手工写 `0x95`/`0xffff` 回读一致，rx 仍 0。对照 CPU port9 `0x30001f0=0x96`，说明 usbpoke 读写有效）；⑤ STP 阻塞（dmesg 明确 `port 3(lan3) entered forwarding state`）；⑥ dnsmasq 未运行（2 个进程，监听 `0.0.0.0:67`）。
+- **同时存在的老问题**：每个端口都报 `failed to add FDB entry: -ENOSPC`（连交换机自身 MAC 都装不进 L2 表），来自 `drivers/soc/realtek/otto_table.c` 写 L2 表后 `hit_bit` 未置位；但它与本轮 rx=0 未必同因。
+- **最可信假设**：交换机端口 MAC 与内部 GPHY 之间的数据通路（MII/RGMII mux 或端口 MAC 使能）未被初始化 —— 证据是"链路上两个方向都没有帧"，而原厂固件下 LAN 是好用的。
+- **待做**：原厂固件对照（`_deploy/ubvendor.ps1`，走 `setenv bootargs_base "console=ttyS0,115200 init=/bin/sh"` + `run b0`，不要 saveenv）。这轮没做成：脚本要求先看到 `OpenWrt` / `root@` 才继续，当时抓到的是启动中途的 failsafe 提示，于是空等 120 秒 `SYNC_FAIL`。下次先从串口确认停在 `root@OpenWrt:~#` 再抓。
+
+### 11. 这轮的性能刻度与教训
+
+- 串口实测 **11.0 KB/s**：内核 3.7 MB ≈ 5.6 分钟，rootfs 3.67 MB ≈ 5.5 分钟，加擦写校验全程约 **35 分钟**一次。
+- **后台 Bash 任务会被"用户新消息"直接中断**（`ymodem29` 就在 `spi_nand write` 阶段被中断，k1 被擦到一半）。改用独立进程即可：`Start-Process -FilePath pwsh -ArgumentList ... -WindowStyle Hidden -PassThru`，PID 28160 全程存活。
+- `shcmd.ps1 -PerCmd` 单位是**毫秒**；`wsl bash -c "...$K/..."` 里的 `$` 会被 PowerShell 吃掉，需要写成 .sh 文件执行。

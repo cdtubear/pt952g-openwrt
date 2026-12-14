@@ -7,6 +7,13 @@
 > ⚠️ SWAP 是全局翻转：除 `reset-simple`（补丁 828）外，GMAC、交换机、**SPI-NAND 与 ECC**（补丁 830 + files 覆盖）都必须改 `__raw_*` 或 `REGMAP_ENDIAN_BIG`。第 12 版漏了后者，`spi-nand probe ... error -145` 导致根文件系统挂不上、内核 panic（当时误判为"LAN 通了"，实际是别的机器应答 ping）。
 > **新增（第 15 版，已实机验证）**：后一个坑是 **USB 中断号写错**。DTS 里原来是 `GIC_SHARED 41`，实际是 **17**（原厂虚拟号 33 按 +9 反推 hwirq 24，再减 7 条 local 线）。修好后 `/proc/interrupts` 显示 `MIPS GIC 24` 并有中断计数，U 盘描述符读取从 14 秒降到 170 毫秒，`can't set config #1, error -71` 消失。详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节与**第十节**。
 > **第 16 版**：补 USB 网卡/串口/存储驱动 —— 注意只在 `rtl960x.mk` 写 `DEVICE_PACKAGES` 不够，包必须在 `.config` 里选中（`CONFIG_PACKAGE_kmod-usb-*`）才会被编进 rootfs。
+>
+> **第 29 版（已实机，当前设备上跑的就是它）**
+> - 内核 `3798249 B / crc32 90e89742`，rootfs `3670020 B / crc32 0197fe86`，双镜像都写入并回读校验一致。
+> - **USB 主机栈彻底可用**：`/lib/modules/6.18.67/` 下 50 个 `.ko`；`option / cdc_ether / cdc_ncm / rndis_host / cdc_acm / cdc_wdm / usbserial_generic` 全部注册成功，`mii` 已加载。
+> - **4G 棒已能被识别**：`19d2:0581 SZXF Mobile Boardband` → `rndis_host` 注册出 `eth1`（MAC `34:4b:50:00:00:00`），但**每 3~12 秒自复位一次**，详见进度文档第九节。
+> - **LAN 数据面仍然不通**：链路层 100M/Full 正常，但交换机端口**双向零帧**，已排除插错口/VLAN/帧长/MAC 能力/STP/dnsmasq，详见第十节。
+> - 刷机方式升级为 `_deploy/flash3.ps1` 一次串口会话顺序烧**内核 + rootfs**（旧流程只烧内核，这是此前"加了 kmod 却不生效"的总根因）。
 
 ---
 
