@@ -1,0 +1,20 @@
+From: PT952G bring-up
+Subject: [PATCH] MIPS: realtek: select SWAP_IO_SPACE for RTL9607C USB2
+
+The RTL9607C USB2 host controller only decodes byte-swapped MMIO
+accesses. With plain readl()/writel() PORTSC and CONFIGFLAG stay
+unwritable and HcPeriodicStart accepts only the upper half-word, so
+ehci_setup() fails with -145 and ohci_init() with -79. Enabling
+SWAP_IO_SPACE makes the generic ehci-platform/ohci-platform drivers
+work; drivers touching SoC registers must then use __raw_* accessors
+(or REGMAP_ENDIAN_BIG for regmap).
+
+--- a/arch/mips/Kconfig
++++ b/arch/mips/Kconfig
+@@ -718,5 +718,6 @@ config MACH_REALTEK_RTL
+ 	select USE_GENERIC_EARLY_PRINTK_8250
+ 	select ARCH_HAS_RESET_CONTROLLER
+ 	select RESET_CONTROLLER
++	select SWAP_IO_SPACE
+ 
+ config SGI_IP22

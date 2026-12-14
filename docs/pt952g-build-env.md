@@ -63,9 +63,16 @@ xz-utils bzip2 gzip perl patch diffutils
 | `patches/rtl960x_dsa.patch` | `target/linux/realtek/files-6.18/drivers/net/dsa/rtl960x/rtl960x_dsa.c` | 4 个 LAN 口打通：`PHYADDRMAX` 3→4、GPHY 退出 power-down、强制 CPU 口能力（+36 / −217 行） |
 | `patches/config-6.18` | `target/linux/realtek/rtl960x/config-6.18` | 追加 `EXT4_FS(+POSIX_ACL/SECURITY)`、`JBD2`、`MBCACHE`、`CRC16` 等，ext4 overlay 必需 |
 | `patches/100-mtd-identify-ext4.patch` | `package/system/fstools/patches/` | 让 fstools 把 `rootfs_data` 认成 ext4（jffs2 在这颗 SPI-NAND 上必 `error -77`） |
-| `_deploy/applypatch8.py` | `drivers/clk/realtek/clk-rtl83xx.c` + `ehci-platform.c` + `ohci-platform.c` | USB2 PHY 上电序列回放（当前第 8 版） |
+| `patches/827-mips-rtl960x-enable-swap-io-space.patch` | `arch/mips/Kconfig` → `MACH_REALTEK_RTL` | 加 `select SWAP_IO_SPACE`，USB 控制器才认（**这是 USB 打通的关键**） |
+| `patches/828-reset-simple-use-raw-accessors.patch` | `drivers/reset/reset-simple.c` | `readl/writel` → `__raw_*`，抵消 SWAP 对复位控制器的影响 |
+| `files-6.18/.../rtl960x_dsa.c` | `target/linux/realtek/files-6.18/` | 交换机自建 regmap + `REGMAP_ENDIAN_BIG`（否则 SWAP 后 MDIO 超时） |
+| `files-6.18/.../rtl960x_gmac.c` | 同上 | GMAC 两个 `regmap_config` 加 `REGMAP_ENDIAN_BIG` |
+| `files-6.18/drivers/usb/host/{ehci,ohci}-platform.c` | 同上（新增覆盖层） | USB2 PHY 上电序列回放（2.5 s delayed work）+ 控制器等 PHY 的 completion |
+| `files-6.18/drivers/clk/realtek/clk-rtl83xx.c` | 同上（新增覆盖层） | PHY 回放的实现体：门控写入、36 条 `u2phy_data`、`/proc/usbpoke`、`rtl960x_usb_phy_wait` |
 
-> `applypatch1..8.py` 是 USB 这条线的历史版本，只有 `8` 是当前用的。
+> 以上 7 项在仓库镜像目录 [`rtl960x/patches/kernel-6.18/`](../rtl960x/patches/kernel-6.18/) 里有一份完整拷贝（含各自的 README），换机器复现时直接 `cp`/`rsync` 过去即可。
+> 注意：`target/linux/realtek/files-6.18/` 下的文件在每次 `make ... prepare` 时**覆盖**进内核树，所以驱动改动必须改这里（改 `build_dir` 里的副本下次会被冲掉）；`arch/mips/Kconfig` 这类内核核心文件才走 `patches-6.18/`。
+> `_deploy/applypatch8.py` 是早期把改动直接写进 `build_dir` 的脚本，现已固化为上面的 `files-6.18` 覆盖层；`_deploy/reinject_phy.py` 可在 prepare 后把 PHY 块重新注入（应急用）。
 
 ---
 

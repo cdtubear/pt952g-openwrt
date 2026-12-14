@@ -18,9 +18,10 @@
 | USB 门控解锁 | ✅ 完成 | IP_SEL / NEW_BSP_IP_SEL 已按原厂值写入 |
 | USB 控制器被内核认到 | ✅ 完成 | EHCI/OHCI 均 probe 进来、bus 注册成功 |
 | PHY 参数回放 | ✅ 跑通 | 36 条参数执行完毕并打点 |
-| **EHCI 复位握手** | ⚠️ 部分通过 | 我们的 `HCRESET` 自检 **0 ms 完成**（第 8 版），但 `ehci_setup()` 内部 `ehci_halt` 等不到 `STS_HALT`，报 `can't setup: -145` |
-| **OHCI 初始化** | ❌ 未通过 | `init err (c8300000 0000)` / `startup error -79` |
-| 5G 上网棒联网 | ⏸ 阻塞 | 依赖上两项 |
+| **EHCI 复位握手** | ✅ 通过（第 11 版） | 根因是**寄存器字节序**，不是 PHY。启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci-platform` 直接 `USB 2.0 started, EHCI 1.00`，`hub 1-0:1.0: 1 port detected` |
+| **OHCI 初始化** | ✅ 通过（第 11 版） | `ohci-platform ... new USB bus registered, assigned bus number 2`，同样 `1 port detected` |
+| 5G 上网棒联网 | ⏳ 下一步 | 控制器已可用，待插棒验证 RNDIS/NCM |
+| **SWAP_IO_SPACE 副作用** | 🔧 第 12 版修复待验 | 交换机 / GMAC 的 regmap 被连带翻转，改为 `REGMAP_ENDIAN_BIG` 抵消 |
 | **以太网数据面** | ❌ 新发现问题 | 链路 Up 1Gbps，但四个 LAN 口收包计数全 0 |
 
 ---
@@ -199,37 +200,24 @@ ohci-platform 18020200.usb: init err (c8300000 0000) → startup error -79
 
 ## 五、待办清单
 
-### 立即（本轮烧写后）
+### 已完成（第 11 / 12 版）
 
-- [ ] 启动抓日志，看两行关键输出：
-  - `hcreset OK / TIMEOUT`（自检）
-  - `readback f4=.. e0=.. e7=..`（PHY 是否真被写入）
-- [ ] 若 HCRESET OK → EHCI 起来 → 插 5G 上网棒 → 查 `lsusb`、`ip link`（期望出现 `usb0`）、`dmesg | grep -i rndis/ncm`
+- [x] 控制器复位打通：`CONFIG_SWAP_IO_SPACE=y` → `USB 2.0 started, EHCI 1.00`
+- [x] 副作用修复：GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` → LAN 恢复，`ping 192.168.1.1` 0 ms
+- [x] 改动固化：`patches-6.18/827`、`828` + `files-6.18` 覆盖层（驱动与 PHY 回放）
+- [x] 文档同步：README、本文、`pt952g-build-env.md`
 
-### 若 HCRESET 仍 TIMEOUT（下一批假设，按优先级）
+### 立即（下一步）
 
-- [ ] 写 `0x18000504 = 0x41004000`（原厂值，疑为 USB2 PHY PLL 控制）
-- [ ] 核对 `0x18000600` 的 bit31（厂商 `|= (1<<31)`，我们读回是 0，疑为只写使能）
-- [ ] 试 `CONFIGFLAG`（`0x21240` bit0）后再复位
-- [ ] 谨慎试探 `0x18021000` 控制器（**读它有锁死风险**，需先备份寄存器）
-
-### 以太网数据面（**新发现，必须解决**）
-
-- [ ] 现象：`lan1` 内核报 `Link is Up - 1Gbps`，PC 网卡也 `Up 1Gbps`，但
-  - 设备 `lan1..lan4` 的 `rx_packets` 全为 `0`
-  - `switch.1` `rx=0 / tx=21`
-  - PC 网卡收包计数在设备发 ping 时完全不动
-  - 双向 ARP 都不通（设备 `ip neigh` 显示 `probes 6 FAILED`；PC 侧 `Unreachable`）
-- [ ] 排查方向：DSA 的 CPU 口 tagging / bridge vlan 配置、交换机 VLAN 成员表、端口隔离
-- [ ] 影响：DHCP、LuCI 网页刷机、下游 LAN 全部依赖这条链路
-- [ ] 临时绕过（已试）：给 `switch.1` 加 `169.254.64.1/16` 与 PC 的 APIPA 同网段 → 仍不通，说明不是 IP 层问题
+- [ ] 插 USB 5G 上网棒，看 `dmesg | grep -iE 'usb 1-1|rndis|cdc_ether|ncm'`
+- [ ] 若枚举成功：确认 `usb0` 出现、配 `wan` 口、LAN 做下游 NAT
+- [ ] 若只看到 `usb 1-1: new high-speed USB device` 但无 netdev：装 `kmod-usb-net-rndis` / `kmod-usb-net-cdc-ncm` / `kmod-usb-net-cdc-ether`
 
 ### 之后
 
-- [ ] 修好以太网后，改成**网页刷机**迭代：LuCI → 系统 → 备份/刷写固件 → `sysupgrade.bin`（7.4MB，十几秒），串口只用于救砖
-- [ ] `_docs/pt952g-usb5g-plan.md` 按本轮 PHY 结论更新（目前还是旧版）
-- [ ] 维护手册 `_docs/pt952g-openwrt-install.md` 补 USB 章节
-- [ ] 5G 上网棒联网收尾：`usb0` 拿到地址 → 配 `wan` 口 → LAN 做下游 NAT
+- [ ] 改成**网页刷机**迭代：LuCI → 系统 → 备份/刷写固件 → `sysupgrade.bin`（7.4MB，十几秒），串口只用于救砖
+- [ ] 维护手册 `pt952g-openwrt-install.md` 补 USB 章节
+- [ ] 把内联在 `ehci/ohci-platform.c` 里的 PHY 回放整理成独立 `phy` 驱动（便于上游化）
 
 ---
 
@@ -306,7 +294,96 @@ U-Boot：`fl_kernel2=0x2b80000`、`fl_rootfs2=0x3380000`
 
 ---
 
-## 八、文件清单
+## 八、突破：SWAP_IO_SPACE（第 11 / 12 版）
+
+### 1. 根因
+
+第 8~10 版把 PHY 层完全打通（36 条参数写入 + 回读校验 `f4=9b e0=e3 e7=91`，`HCRESET` 0 ms 完成），但 `ehci_setup()` 仍报 `-145`、`ohci_init()` 报 `-79`。第 10 版在线实测把矛盾指得很清楚：
+
+| 寄存器 | 现象 | 含义 |
+|---|---|---|
+| `HcFmInterval` `0x20234` | 写 `0x11223344` 原样读回 | 访问通路本身是通的 |
+| `HcPeriodicStart` `0x20240` | 只接受高半字：写 `0x2f2a0000` → 读回同值；写 `0x00002a2f` → 读回 `0` | **半个字错位** |
+| `CONFIGFLAG` `0x21240` / `PORTSC` `0x21244` | 任何值都写不进 | 值被搬到错误地址 |
+| 先写 `0x20234=0x2edf` 再 rebind | 驱动打印从 `c8300000` 变成 `27382edf` | 驱动 ↔ 控制器的**字节序不一致** |
+
+即：这颗 SoC 的 USB 控制器要求**字节交换的 MMIO 访问**，而 `readl/writel` 在 MIPS 大端下是原样访问。
+
+### 2. 上游已有同款方案
+
+OpenWrt PR **#25705**（`realtek: add USB2 support for RTL9607C (via SWAP_IO_SPACE)`，作者 jameywine，分支 `rtl960x-usb2-swap`，Draft）走的就是这条路，其日志与我们的目标一致：
+
+```
+ehci-platform 18021000.ehci: EHCI Host Controller
+ehci-platform 18021000.ehci: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: USB hub found
+hub 1-0:1.0: 1 port detected
+```
+
+代价是**全局翻转**：所有用 `readl/writel` 访问 SoC 的驱动都要改成 `__raw_*`。上游只改了 `reset-simple`（补丁 824），并注明 `pinctrl-single`、`realtek pcie` 也受影响。
+
+### 3. 我们做的改动
+
+| 位置 | 改动 | 目的 |
+|---|---|---|
+| `arch/mips/Kconfig` → `MACH_REALTEK_RTL` | 新增 `select SWAP_IO_SPACE` | 该符号是 `bool` 无提示符，只能由平台 select |
+| `drivers/reset/reset-simple.c` | `readl/writel` → `__raw_readl/__raw_writel` | 复位控制器不受翻转影响 |
+| `drivers/net/ethernet/realtek/rtl960x_gmac.c` | 两个 `regmap_config` 加 `.val_format_endian = REGMAP_ENDIAN_BIG` | regmap 会再 `swab32(readl())`，与 SWAP 抵消回 raw |
+| `drivers/net/dsa/rtl960x/rtl960x_dsa.c` | 弃用 `syscon_node_to_regmap()`，改 `devm_regmap_init_mmio()` + 自建 `REGMAP_ENDIAN_BIG` 配置 | 同上，交换机核心寄存器恢复 raw |
+
+不受影响的部分（已确认）：`clk-rtl83xx.c` 的 `read_soc/write_soc`、`gpio-realtek-otto.c` 本来就用 `__raw_*`；UART 是 8 bit 访问；SPI-NAND 正常工作（能启动就是证据）。
+
+### 4. 实测结果
+
+**第 11 版**（`uImage` 3 794 690 B，crc32 `ee066ecc`，`ymodem11.log` / `boot_usb11.txt`）：
+
+```
+ehci-platform 18021200.usb: EHCI Host Controller
+ohci-platform 18020200.usb: Generic Platform OHCI controller
+ehci-platform 18021200.usb: new USB bus registered, assigned bus number 1
+ohci-platform 18020200.usb: new USB bus registered, assigned bus number 2
+ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: USB hub found
+hub 1-0:1.0: 1 port detected
+hub 2-0:1.0: USB hub found
+hub 2-0:1.0: 1 port detected
+```
+
+USB 侧 **彻底通过**。同时暴露副作用（预期内）：
+
+```
+rtl960x-switch 1b000000.ethernet-switch: failed to read PHY1 reg 02 @ a404, ret -ETIMEDOUT
+rtl960x-switch 1b000000.ethernet-switch: unable to register MDIO bus
+rtl960x-switch 1b000000.ethernet-switch: probe with driver rtl960x-switch failed with error -5
+```
+
+**第 12 版**（`uImage` 3 794 950 B，crc32 `3dcfc97c`，`ymodem12.log` / `boot_usb12.txt`）：USB 与 LAN **同版共存，全部正常**。
+
+```
+# USB
+ehci-platform ... hub 2-0:1.0: 1 port detected
+ohci-platform ... hub 1-0:1.0: 1 port detected
+
+# 交换机 / DSA
+rtl960x-switch: gphy1 bmcr=1140 ... gphy4 bmcr=1140
+rtl960x-switch lan1..lan4: PHY [user_mii:01..04] driver [Generic PHY]
+rtl960x-gmac 18012000.ethernet eth0: entered promiscuous mode
+DSA: tree 0 setup
+rtl960x-switch: Link is Up - 1Gbps/Full - flow control off
+```
+
+PC 侧 `ping 192.168.1.1` 0 ms 通，LAN 数据面正常。
+
+### 5. 结论与后续
+
+- 之前判定"PHY 没配好"是**误判**：PHY 参数回放一直是对的，卡点全在控制器访问字节序。
+- 自研的 2.5 s 延迟 PHY 回放可以保留（`ehci-platform.c` / `ohci-platform.c` 内联），不必等上游 `phy-rtk-usb2` 的 RTL9607C 支持。
+- 启用 SWAP_IO_SPACE 后，凡是用 `readl/writel` 访问 SoC 寄存器的驱动都必须改 `__raw_*`（或 regmap 加 `REGMAP_ENDIAN_BIG`）。本板已处理：`reset-simple`、`rtl960x_gmac`、`rtl960x_dsa`；未处理但无影响的：`pcie-realtek`（DTS 里 PCIe 节点未启用）。
+- 剩余待办：插 USB 5G 上网棒验证 RNDIS/NCM 枚举与拨号；把这轮 Kconfig/驱动改动固化成 `target/linux/realtek/patches-6.18/` 下的正式补丁文件。
+
+---
+
+## 九、文件清单
 
 ### 文档（仓库内）
 - `README.md`（仓库根）—— 项目总览与当前状态
@@ -324,7 +401,19 @@ U-Boot：`fl_kernel2=0x2b80000`、`fl_rootfs2=0x3380000`
 - `_deploy/applypatch5.py` —— 延迟 workqueue + 全步骤打点
 - `_deploy/applypatch6.py` —— 提前到 probe（**会卡死**，历史版）
 - `_deploy/applypatch7.py` —— 控制器等 PHY（completion）
-- `_deploy/applypatch8.py` —— **当前版**：只 port2 + 清 0x508 + mdelay(1) + nibble 修正 + 回读校验 + HCRESET 自检
+- `_deploy/applypatch8.py` —— PHY 回放定稿版（nibble 修正 + 回读校验 + HCRESET 自检）
+- `_deploy/applypatch11.py` / `run11.sh` —— **第 11 版**：`MACH_REALTEK_RTL` 加 `select SWAP_IO_SPACE` + `reset-simple` 改 `__raw_*`
+- `_deploy/applypatch12.py` / `run12b.sh` —— **第 12 版**：GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG`
+- `_deploy/persist12.sh` —— 把 build_dir 改动回写 `files-6.18`，并从 dl 的原始 tar 生成 827/828 补丁
+- `_deploy/fix827.py` —— 把 827 重做成最小 hunk（首版混进了别补丁的内容）
+- `_deploy/reinject_phy.py` —— prepare 后把 PHY 回放块重新注入并固化（`postcore_initcall.h` 不存在的坑也在这里修）
+- `_deploy/export12.sh` —— 把补丁与驱动导出到仓库 `rtl960x/patches/kernel-6.18/`
+
+### 固化后的正式产物（仓库内）
+- `rtl960x/patches/kernel-6.18/827-mips-rtl960x-enable-swap-io-space.patch`
+- `rtl960x/patches/kernel-6.18/828-reset-simple-use-raw-accessors.patch`
+- `rtl960x/patches/kernel-6.18/files-6.18/…`（`clk-rtl83xx.c`、`ehci-platform.c`、`ohci-platform.c`、`rtl960x_gmac.c`、`rtl960x_dsa.c`）
+- `rtl960x/patches/kernel-6.18/README.md` —— 这批改动的说明与部署步骤
 
 ### 烧写/串口工具
 - `_deploy/flash2.ps1` —— 登录/reboot/YMODEM 一体（`-ColdBoot` 抢冷启动提示符）

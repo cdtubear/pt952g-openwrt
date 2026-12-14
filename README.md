@@ -1,9 +1,10 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> **状态（2026-12-14 21:00）**
-> 系统已可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置。
-> **两个未解决项**：① USB 主机控制器复位不通过（`-145`，正在按厂商 PHY 序列攻）；② 以太网**数据面**不通（链路 Up 1Gbps 但收不到任何帧）。
-> 详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md)。
+> **状态（2026-12-14 22:50）**
+> 系统已可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置、`ping 192.168.1.1` 正常。
+> **USB 主机口已打通**：EHCI `USB 2.0 started, EHCI 1.00` + OHCI 均注册成功，两个 hub 各 `1 port detected`。
+> 卡了很久的 `-145 / -79` 根因不是 PHY，而是**控制器只接受字节交换的 MMIO 访问** —— 启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci/ohci-platform` 直接可用（见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节）。
+> 剩余待办：插 USB 5G 上网棒验证 RNDIS/NCM 入网。
 
 ---
 
@@ -107,9 +108,31 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh   # 从 sysup
   - `ehci/ohci_platform_probe` 先 `rtl960x_usb_phy_wait()` 等 completion，再复位控制器
   - 保留 `/proc/usbpoke`：`r A [N]` / `w A V` / `m A MASK V` / `p`
 
-### 未通过
-- `ehci-platform 18021200.usb: can't setup: -145`（HCRESET 等不到完成）
-- `ohci-platform 18020200.usb: init err (c8300000 0000)` / `startup error -79`
+### 已通过（第 11 / 12 版）
+
+```
+ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: USB hub found
+hub 1-0:1.0: 1 port detected
+ohci-platform 18020200.usb: new USB bus registered
+hub 2-0:1.0: 1 port detected
+```
+
+根因**不是 PHY**：36 条参数早已写进并回读验证通过，`HCRESET` 也 0 ms 完成。真正的卡点是
+**这颗 SoC 的 USB 控制器只接受字节交换的 MMIO 访问**（`HcPeriodicStart` 只吃高半字、
+`PORTSC`/`CONFIGFLAG` 写不进、驱动读回值被搬位）。启用 `CONFIG_SWAP_IO_SPACE=y`
+后通用 `ehci-platform`/`ohci-platform` 直接可用，与 OpenWrt PR #25705 的方案一致。
+
+| 位置 | 改动 |
+|---|---|
+| `arch/mips/Kconfig` → `MACH_REALTEK_RTL` | `select SWAP_IO_SPACE`（补丁 `patches-6.18/827-*`） |
+| `drivers/reset/reset-simple.c` | `readl/writel` → `__raw_*`（补丁 `patches-6.18/828-*`） |
+| `drivers/net/ethernet/realtek/rtl960x_gmac.c` | 两个 `regmap_config` 加 `REGMAP_ENDIAN_BIG` |
+| `drivers/net/dsa/rtl960x/rtl960x_dsa.c` | 改用 `devm_regmap_init_mmio` + `REGMAP_ENDIAN_BIG`，不再用 syscon 默认 regmap |
+| `drivers/usb/host/{ehci,ohci}-platform.c` | 保留 2.5s 延迟 PHY 回放（`files-6.18` 覆盖层） |
+
+⚠️ 启用后凡是用 `readl/writel` 碰 SoC 寄存器的驱动都会失灵，必须改 `__raw_*` 或
+`REGMAP_ENDIAN_BIG`。本板已处理上述四个；`pcie-realtek`（`readl`）因 DTS 未启用 PCIe 暂不影响。
 
 ### 关键寄存器（对照金标准）
 
@@ -140,13 +163,10 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ## 7. 已知问题
 
-### 7.1 以太网数据面不通（阻塞项）
-- `lan1` 内核报 `Link is Up - 1Gbps`，PC 侧网卡也是 `Up 1Gbps`
-- 但：设备 `lan1..lan4` 的 `rx_packets` **全为 0**，`switch.1` `rx=0 / tx=21`；PC 网卡收包计数在设备发包时**完全不动**
-- 双向 ARP 都不通（设备 `ip neigh` → `probes 6 FAILED`；PC → `Unreachable`）
-- 给 `switch.1` 加 `169.254.64.1/16` 与 PC 的 APIPA 同网段也无用 → **不是 IP 层问题**
-- 待查：DSA 的 CPU 口 tagging、bridge vlan 成员、交换机端口隔离
-- 影响：DHCP、LuCI 网页刷机、下游 LAN 全部依赖这条链路
+### 7.1 以太网数据面 —— 已恢复（第 12 版）
+- 第 11 版启用 `SWAP_IO_SPACE` 后交换机 regmap 被连带字节翻转，`failed to read PHY1 reg 02 @ a404, ret -ETIMEDOUT`，LAN 全断
+- 第 12 版给 GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` 后：`gphy1..4 bmcr=1140`、`lan1..lan4` 的 PHY 全部注册、`DSA: tree 0 setup`、`Link is Up - 1Gbps/Full`，PC `ping 192.168.1.1` 0 ms 通
+- 历史现象（第 10 版之前）：链路 Up 但 `rx_packets` 全 0、双向 ARP 不通 —— 属早期状态，现已不成立
 
 ### 7.2 其他
 - WAN 口只有百兆（lan4）；要千兆上行需把 lan1/lan4 角色对调
@@ -171,11 +191,12 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ## 9. 待办
 
-- [ ] **USB**：验证 `HCRESET` 是否通过（PHY nibble 寻址已修正，`0x508` 的 USB3_CAP 位已清）；不通过则试 `0x504 = 0x41004000`
-- [ ] **USB**：通了之后插 5G 上网棒，验证 `usb0` 与 `kmod-usb-net-rndis/ncm`
-- [ ] **以太网**：修 LAN 数据面（DSA CPU 口 / VLAN），修好即可改用网页 `sysupgrade` 迭代
+- [x] **USB**：控制器复位打通（`SWAP_IO_SPACE`，第 11 版），EHCI/OHCI 均 `1 port detected`
+- [x] **以太网**：LAN 数据面恢复（`REGMAP_ENDIAN_BIG`，第 12 版），`ping 192.168.1.1` 正常
+- [ ] **USB**：插 5G 上网棒，验证 `usb0` 与 `kmod-usb-net-rndis` / `kmod-usb-net-cdc-ncm`
 - [ ] 5G 上网棒接入（WAN）+ 下游 LAN NAT
 - [ ] 维护手册补 USB 章节，更新 `docs/pt952g-usb5g-plan.md` 的实测结论
+- [ ] 把 USB PHY 回放从"内联进 `ehci/ohci-platform.c`"整理成独立 `phy` 驱动（可选，便于上游化）
 
 ---
 

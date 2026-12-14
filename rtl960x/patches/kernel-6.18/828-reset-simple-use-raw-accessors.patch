@@ -1,0 +1,33 @@
+From: PT952G bring-up
+Subject: [PATCH] reset: simple: use __raw accessors
+
+With SWAP_IO_SPACE enabled readl()/writel() byte-swap, which corrupts the
+reset controller registers.  Use the raw accessors, as upstream does for
+the RTL9607C USB2 support.
+
+--- a/drivers/reset/reset-simple.c
++++ b/drivers/reset/reset-simple.c
+@@ -39,12 +39,12 @@
+ 
+ 	spin_lock_irqsave(&data->lock, flags);
+ 
+-	reg = readl(data->membase + (bank * reg_width));
++	reg = __raw_readl(data->membase + (bank * reg_width));
+ 	if (assert ^ data->active_low)
+ 		reg |= BIT(offset);
+ 	else
+ 		reg &= ~BIT(offset);
+-	writel(reg, data->membase + (bank * reg_width));
++	__raw_writel(reg, data->membase + (bank * reg_width));
+ 
+ 	spin_unlock_irqrestore(&data->lock, flags);
+ 
+@@ -90,7 +90,7 @@
+ 	int offset = id % (reg_width * BITS_PER_BYTE);
+ 	u32 reg;
+ 
+-	reg = readl(data->membase + (bank * reg_width));
++	reg = __raw_readl(data->membase + (bank * reg_width));
+ 
+ 	return !(reg & BIT(offset)) ^ !data->status_active_low;
+ }
