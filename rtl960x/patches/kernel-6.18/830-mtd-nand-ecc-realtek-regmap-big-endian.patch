@@ -1,0 +1,17 @@
+From: PT952G bring-up
+Subject: [PATCH] mtd: nand: realtek: use big-endian regmap for SWAP_IO_SPACE
+
+With CONFIG_SWAP_IO_SPACE the regmap MMIO helpers byte-swap, so the ECC
+engine registers read back garbage, NAND access times out and the kernel
+panics with 'Unable to mount root fs'. Ask regmap to swap the value back.
+
+--- a/drivers/mtd/nand/ecc-realtek.c
++++ b/drivers/mtd/nand/ecc-realtek.c
+@@ -94,6 +94,7 @@
+ 	.reg_bits	= 32,
+ 	.val_bits	= 32,
+ 	.reg_stride	= 4,
++	.val_format_endian = REGMAP_ENDIAN_BIG,
+ };
+ 
+ static inline void *nand_to_ctx(struct nand_device *nand)

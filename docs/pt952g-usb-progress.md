@@ -357,7 +357,59 @@ rtl960x-switch 1b000000.ethernet-switch: unable to register MDIO bus
 rtl960x-switch 1b000000.ethernet-switch: probe with driver rtl960x-switch failed with error -5
 ```
 
-**第 12 版**（`uImage` 3 794 950 B，crc32 `3dcfc97c`，`ymodem12.log` / `boot_usb12.txt`）：USB 与 LAN **同版共存，全部正常**。
+**第 13 版**（`uImage` 3 796 736 B，crc32 `11c9fb28`，`ymodem13.log` / `boot_usb13.txt`）：**SWAP 副作用全部收干净，系统真正跑起来了**。
+
+第 12 版虽然 USB 与交换机都正常，但**启动失败了**——这一点当时被我误判（详见下面"误判记录"）：
+
+```
+spi-nand spi0.0: probe with driver spi-nand failed with error -145
+VFS: Cannot open root device "" or unknown-block(0,0): error -19
+Kernel panic - not syncing: VFS: Unable to mount root fs
+```
+
+SPI-NAND 控制器（`spi-realtek-rtl-snand.c`）与 ECC 引擎（`ecc-realtek.c`）同样走 regmap 默认字节序。第 13 版处理：
+
+| 文件 | 方式 | 原因 |
+|---|---|---|
+| `drivers/spi/spi-realtek-rtl-snand.c` | `files-6.18` 覆盖层（加 `REGMAP_ENDIAN_BIG`） | 没有补丁改这个文件，`files` 覆盖不会冲突 |
+| `drivers/mtd/nand/ecc-realtek.c` | 补丁 `830-mtd-nand-ecc-realtek-regmap-big-endian.patch` | 已有补丁 `022` 改它，若放 `files-6.18` 会把 `022` 的上下文冲掉 → `patch failed` |
+
+第 13 版启动结果（正常）：
+
+```
+VFS: Mounted root (squashfs filesystem) readonly on device 31:7
+EXT4-fs (mtdblock8): mounted filesystem ... r/w without journal
+mount_root: switching to ext4 overlay
+procd: - init -
+switch: port 1(lan1) entered forwarding state
+ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0 / hub 2-0:1.0: 1 port detected
+```
+
+### 6. 4G 棒未枚举：端口其实在另一个控制器上
+
+插上 4G 上网棒后，USB 口没有任何枚举日志，`/sys/bus/usb/devices` 只有两个 root hub。实测：
+
+| 读法 | 值 | 含义 |
+|---|---|---|
+| `echo "r 600 1" > /proc/usbpoke` | `44003887` | IP 门控仍在，未被破坏 |
+| `echo "r 21244 1" > /proc/usbpoke`（EHCI **#2** PORTSC） | `00000000` | `CCS=0`，电气上没检测到设备 |
+| `echo "r 20248 1" > /proc/usbpoke`（OHCI #2 端口状态） | `01080002` | 未见有效连接态 |
+
+对照厂商 `usb.c` 的实例定义，USB-A 口接的是**控制器 #1**，不是我们一直用的 #2：
+
+| 控制器 | 基址 | IRQ 名 | PHY port | 状态 |
+|---|---|---|---|---|
+| **#1** | OHCI `0x18020000` / EHCI `0x18021000`（UTMI `0x180210a4`） | `BSP_USB_2_IRQ` | `port = 1`（ext ≈ `0x18140200`） | ❌ 未启用；读其寄存器会把总线读死 |
+| **#2** | OHCI `0x18020200` / EHCI `0x18021200`（UTMI `0x180212a4`） | `BSP_USBHOSTP2_IRQ`（= GIC_SHARED 41） | `port = 2, vport = 1`（ext `0x18140300`） | ✅ 已启用，hub 正常，端口无设备 |
+
+旁证：原厂内核日志里 U 盘是 `using rtl86xx-ehci`（实例 0 = #1）枚举出来的。
+
+### 7. 误判记录（重要，避免重复踩）
+
+- **`ping 192.168.1.1` 在本机不可信**：`192.168.1.77` / `192.168.1.200` 这类不存在的地址同样"通"，是本机 TUN 代理假应答。第 12 版我曾据此宣称 "LAN 已恢复"，实际当时内核已 panic。**判断设备状态只能用串口日志 / 真实协议流量。**
+- 读 `0x18021000`（控制器 #1 CAPLENGTH）会再次把系统读死（串口不再响应），与早期"读 #1 锁死"的结论一致——原因是 #1 的 PHY/时钟没上电。
+- `files-6.18` 的拷贝**先于**补丁应用：被现有补丁改过的内核文件不能放进 `files-6.18`，否则补丁上下文被冲掉报 `patch failed`。
 
 ```
 # USB

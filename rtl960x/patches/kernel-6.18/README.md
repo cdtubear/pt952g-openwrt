@@ -21,8 +21,9 @@ USB2 控制器工作，同时不破坏已跑通的 4 个 LAN 口。
 |---|---|
 | `827-mips-rtl960x-enable-swap-io-space.patch` | `arch/mips/Kconfig` 的 `MACH_REALTEK_RTL` 加 `select SWAP_IO_SPACE` |
 | `828-reset-simple-use-raw-accessors.patch` | `drivers/reset/reset-simple.c` 的 `readl/writel` → `__raw_*` |
+| `830-mtd-nand-ecc-realtek-regmap-big-endian.patch` | `drivers/mtd/nand/ecc-realtek.c` 的 regmap 加 `REGMAP_ENDIAN_BIG`（不修则 `spi-nand probe -145` → 挂不上根文件系统 → panic） |
 
-## 五个 files 覆盖层（走 `files-6.18/`，prepare 时覆盖进内核树）
+## 六个 files 覆盖层（走 `files-6.18/`，prepare 时覆盖进内核树）
 
 | 文件 | 改动 |
 |---|---|
@@ -31,6 +32,7 @@ USB2 控制器工作，同时不破坏已跑通的 4 个 LAN 口。
 | `drivers/usb/host/ohci-platform.c` | 同上 |
 | `drivers/net/ethernet/realtek/rtl960x_gmac.c` | 两个 `regmap_config` 加 `.val_format_endian = REGMAP_ENDIAN_BIG` |
 | `drivers/net/dsa/rtl960x/rtl960x_dsa.c` | 不再用 `syscon_node_to_regmap()`，改 `devm_regmap_init_mmio()` + 自建 `REGMAP_ENDIAN_BIG` 配置 |
+| `drivers/spi/spi-realtek-rtl-snand.c` | 控制器 regmap 加 `REGMAP_ENDIAN_BIG`（没有补丁改它，所以可以走 files 覆盖；`ecc-realtek.c` 被补丁 022 改过，只能做成补丁 830） |
 
 ## 部署
 

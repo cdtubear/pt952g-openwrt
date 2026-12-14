@@ -1,10 +1,11 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> **状态（2026-12-14 22:50）**
-> 系统已可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置、`ping 192.168.1.1` 正常。
+> **状态（2026-12-14 23:40）**
+> 系统底座可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置。
 > **USB 主机口已打通**：EHCI `USB 2.0 started, EHCI 1.00` + OHCI 均注册成功，两个 hub 各 `1 port detected`。
-> 卡了很久的 `-145 / -79` 根因不是 PHY，而是**控制器只接受字节交换的 MMIO 访问** —— 启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci/ohci-platform` 直接可用（见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节）。
-> 剩余待办：插 USB 5G 上网棒验证 RNDIS/NCM 入网。
+> 卡了很久的 `-145 / -79` 根因不是 PHY，而是**控制器只接受字节交换的 MMIO 访问** —— 启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci/ohci-platform` 直接可用。
+> ⚠️ SWAP 是全局翻转：除 `reset-simple`（补丁 828）外，GMAC、交换机、**SPI-NAND 与 ECC**（补丁 830 + files 覆盖）都必须改 `__raw_*` 或 `REGMAP_ENDIAN_BIG`。第 12 版漏了后者，`spi-nand probe ... error -145` 导致根文件系统挂不上、内核 panic（当时误判为"LAN 通了"，实际是别的机器应答 ping）。
+> 详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节。
 
 ---
 
