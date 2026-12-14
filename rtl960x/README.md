@@ -21,9 +21,16 @@ this hardware.
 
 | File | Purpose |
 |---|---|
-| `rtl9603_yhtc_pt952g.dts` | device tree: 256 MB RAM, 256 MB SPI-NAND partition layout, 4× GE switch ports, USB EHCI/OHCI, reset button |
+| `rtl9603_yhtc_pt952g.dts` | device tree: 256 MB RAM, 256 MB SPI-NAND partition layout, 4× GE switch ports, USB EHCI/OHCI, reset button (**current working copy**, 3.6 KB — the 2.1 KB version that sat here earlier was stale) |
 | `device.mk` | `Device/yhtc_pt952g` block appended to `target/linux/realtek/image/rtl960x.mk` |
 | `config.seed` | minimal `.config` selecting `realtek/rtl960x` + this device |
+| `patches/rtl960x_dsa.patch` | 4-port DSA bring-up: `PHYADDRMAX` 3→4, GPHYs out of power-down, forced CPU-port ability |
+| `patches/config-6.18` | target kernel config as actually in use (EXT4/JBD2/MBCACHE/CRC16 for the ext4 overlay) |
+| `patches/100-mtd-identify-ext4.patch` | goes to `package/system/fstools/patches/` so `rootfs_data` is detected as ext4 |
+
+Build environment (WSL2 distro, apt deps, toolchain, the five traps) is documented in
+`docs/pt952g-build-env.md`. The source tree at `/srv/openwrt` is a **local-only git repo with no
+remote**; the files above are the ones that must be re-applied to a fresh upstream checkout.
 
 ## Partition map (from stock `/proc/mtd`, 128K erase)
 

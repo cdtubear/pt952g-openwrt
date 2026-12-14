@@ -18,7 +18,7 @@
 | USB 门控解锁 | ✅ 完成 | IP_SEL / NEW_BSP_IP_SEL 已按原厂值写入 |
 | USB 控制器被内核认到 | ✅ 完成 | EHCI/OHCI 均 probe 进来、bus 注册成功 |
 | PHY 参数回放 | ✅ 跑通 | 36 条参数执行完毕并打点 |
-| **EHCI 复位握手** | ❌ 未通过 | `can't setup: -145`（HCRESET 等不到完成） |
+| **EHCI 复位握手** | ⚠️ 部分通过 | 我们的 `HCRESET` 自检 **0 ms 完成**（第 8 版），但 `ehci_setup()` 内部 `ehci_halt` 等不到 `STS_HALT`，报 `can't setup: -145` |
 | **OHCI 初始化** | ❌ 未通过 | `init err (c8300000 0000)` / `startup error -79` |
 | 5G 上网棒联网 | ⏸ 阻塞 | 依赖上两项 |
 | **以太网数据面** | ❌ 新发现问题 | 链路 Up 1Gbps，但四个 LAN 口收包计数全 0 |
@@ -78,16 +78,31 @@
 - 已实测：控制器被认到、`new USB bus registered`、PHY 回放 36 条跑完、寄存器 dump 正常
 - 仍失败：`EHCI can't setup: -145`、`OHCI init err (c8300000 0000)`
 
-### 5. 最新修正（第 8 版，正在烧入验证）
+### 5. 第 8 版实测结果（2026-12-14 21:03 烧入，21:05 启动）
 
-| 修正 | 依据 |
-|---|---|
-| 只做 port2（`0x18140300`），彻底不碰 `0x18140200` | 读 port1 ext 会锁死总线（已实测） |
-| 清 `0x18000508` bit27/28 | 厂商 `bsp_usb_init_9607c()` 在 EHCI2 初始化前 `&= ~USB3_CAP_MASK`；我们读出 `0x18000000`，原厂是 `0` |
-| `utmi_wait()` 前补 `mdelay(1)` | 厂商每个 UTMI 访问前都等 1ms |
-| **PHY 子地址修正**：写路径 **不减** `0x20` | 厂商 `__ehci_phy_write` 原样拆 nibble（`0xF4` → 发 `4`、`F`）；只有 `__ehci_phy_read` 才 `reg -= 0x20`。之前 36 条参数全写到错误子地址 |
-| 加 PHY 回读（`f4 / e0 / e7`） | 验证参数是否真的写进 PHY |
-| 加 HCRESET 自检打印 | 不依赖控制器 probe 就能判断复位能否完成 |
+**重大进展：`HCRESET` 自检通过。**
+
+```
+rtl960x-usb: port @212a4 ext=140300 ext+00=f002cc11 +08=00010000 +0c=00000000 +10=306a306a utmi=00100000
+rtl960x-usb: ext+10 306a306a -> 306a304a
+rtl960x-usb: 0/36 reg=f4 utmi=9b3f0000 ... port done, utmi=9b3f0200
+rtl960x-usb: readback f4=9b e0=e3 e7=91
+rtl960x-usb: hcreset OK after 0ms, usbcmd=00080b00 usbsts=00001000
+rtl960x-usb: phy ready, continuing controller probe
+```
+
+- 36 条 PHY 参数**这次真的写进去了**（`utmi` 值随进度变化，回读 `f4/e0/e7` 有响应）——证明 nibble 寻址修正是对的
+- `HCRESET` 0 ms 完成，`USBCMD=00080b00`、`USBSTS=00001000`
+- 两个控制器都完成 `new USB bus registered`（bus 1 / bus 2）
+
+**但仍失败，且失败点后移了一层：**
+
+| 控制器 | 报错 | 位置 |
+|---|---|---|
+| EHCI | `can't setup: -145` | `usb_add_hcd()` → `hcd->driver->reset()`（`ehci_platform_reset` → `ehci_setup()` → `ehci_init()` / `ehci_halt()`）。`ehci_reset()` 的返回值在此版本被忽略，所以 `-145` 不是我们的自检那句 `CMD_RESET` 握手 |
+| OHCI | `init err (c8300000 0000)` → `startup error -79` | `ohci_init()` 的健全性检查：`fminterval & 0x3fff0000` 非 0 但 **`HcPeriodicStart` 读回 0**，直接 `return -EOVERFLOW` |
+
+解读：控制器时钟与复位已经通了（否则 `HCRESET` 不会 0 ms 完成、`ehci[21200]=01000010` 不会读得对），卡的是**控制器内部功能性初始化**——`ehci_halt` 等不到 `STS_HALT`、OHCI 的 periodic 相关寄存器读回 0。这两个现象一致指向**控制器功能时钟（非总线时钟）没开到位**，或厂商在 PHY 之后还有一步控制器侧的初始化没做。下一步优先查厂商 `usb.c` 里 `bsp_usb_init_9607c()` 之后、`ehci2` 注册前对控制器本身的写操作，以及 `0x18000504`（原厂 `41004000`、线上 `409f0000`，唯一还没对齐的 PHY 寄存器）。
 
 ---
 
@@ -200,6 +215,9 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh  # 取 uImage
 
 编译日志：`/srv/build8.log`；内核树：`/srv/openwrt/build_dir/target-mips_24kc_musl/linux-realtek_rtl960x/linux-6.18.67/`
 
+> 环境的完整说明（发行版/依赖/工具链/补丁清单/从零复现/五个坑）见 **`pt952g-build-env.md`**。
+> 源码树 `/srv/openwrt` 是**纯本地 git 仓库、没有 remote**，当前工作区还有 4 处未提交改动（dts、rtl960x_dsa.c、config-6.18、fstools 补丁），已全量导出到仓库 `rtl960x/`（dts 本体 + `patches/` 三个补丁），重装环境时以仓库这四份为准。
+
 ### 串口
 
 `COM16`，115200，**DtrEnable=false / RtsEnable=false**
@@ -286,6 +304,9 @@ U-Boot：`fl_kernel2=0x2b80000`、`fl_rootfs2=0x3380000`
 - `_deploy/ubcmd.ps1` / `ubraw.ps1` / `peek.ps1` —— U-Boot 命令、原始字节、存活探测
 - `_deploy/buildusb2.sh` / `run6.sh` / `run7.sh` / `run8.sh` —— 后台编译
 - `_deploy/getk5.sh` —— 从 sysupgrade bin 提取 uImage
+- `_deploy/wsl-setup.sh` —— WSL 换镜像源 + 装编译依赖（一次**建环境**用，详见 `pt952g-build-env.md`）
+- `_deploy/wsl-bootstrap.sh` —— 拉 OpenWrt main 快照 + 套 dts/device.mk/config.seed
+- `_deploy/wsl-fetch-openwrt.sh` —— 下载源探测（codeload / gh-proxy / ghfast / kkgithub）
 
 ### 日志
 - `_deploy/boot_usb6/7/8.txt` —— 各版启动日志

@@ -124,6 +124,8 @@ echo "p" > /proc/usbpoke                        # 重放 PHY 初始化
 
 ## 六、构建
 
-- WSL2 `Ubuntu-D`，源码 `/srv/openwrt`（必须 root：`wsl -d Ubuntu-D -u root`）
+- WSL2 `Ubuntu-D`（Ubuntu 24.04，14 核/19 GB），源码 `/srv/openwrt`（必须 root：`wsl -d Ubuntu-D -u root`）
+- 环境搭建、依赖清单、补丁清单、从零复现步骤与踩坑：见 **`pt952g-build-env.md`**
 - 脚本：`_deploy/run8.sh`（打补丁 + 后台编译）、`_deploy/getk5.sh`（取 uImage）、`mkrd.sh`（造 ext4 overlay）、`mkrepo.sh`（造 apk 仓库）、`postcfg.sh`（套配置）
 - 产物：`bin/targets/realtek/rtl960x/*-sysupgrade.bin` 是 tar 包，内含 `kernel` 与 `root`，用 `tar -xf` 取
+- 镜像中 `KERNEL_SIZE` 上限 8 MB、`IMAGE_SIZE` 24 MB（`rtl960x/device.mk`），超了 `check-size` 直接失败

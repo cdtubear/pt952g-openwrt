@@ -66,7 +66,7 @@ U-Boot 侧变量：`fl_kernel2=0x2b80000`、`fl_rootfs2=0x3380000`，默认可�
 
 ## 4. 编译
 
-WSL2 `Ubuntu-D`，源码树 `/srv/openwrt`，必须 root：
+WSL2 `Ubuntu-D`（Ubuntu 24.04，14 核 / 19 GB），源码树 `/srv/openwrt`，必须 root。**必须在 WSL 的 ext4 里编译，不能在 `/mnt/d` 上编。**
 
 ```powershell
 wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/run8.sh    # 打 USB 补丁 + 后台编译
@@ -74,8 +74,10 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh   # 从 sysup
 ```
 
 - 编译日志 `/srv/build8.log`
-- 产物 `bin/targets/realtek/rtl960x/openwrt-realtek-rtl960x-yhtc_pt952g-squashfs-sysupgrade.bin`（tar 包，内含 `kernel` 与 `root`）
+- 产物 `bin/targets/realtek/rtl960x/openwrt-realtek-rtl960x-yhtc_pt952g-squashfs-sysupgrade.bin`（7.47 MB，tar 包，内含 `kernel` 与 `root`）
 - 内核树 `build_dir/target-mips_24kc_musl/linux-realtek_rtl960x/linux-6.18.67/`
+- 版本号 `version.buildinfo` = `r0-128fe6f`（源码树是纯本地仓库，没有 remote）
+- 环境怎么从零搭、依赖清单、五个必踩的坑（PowerShell 吞 `$`、PATH 里的 `/mnt/c` 污染、root、`setsid nohup`、`-Werror=missing-prototypes`）→ **`docs/pt952g-build-env.md`**
 
 ---
 
@@ -157,12 +159,13 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 | 文件 | 内容 |
 |---|---|
+| [`docs/pt952g-build-env.md`](docs/pt952g-build-env.md) | **本地编译环境**：WSL2 实测配置、依赖清单、补丁清单、编译/取核命令、五个坑、从零复现 |
 | [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) | **工程进度归档**：已完成 / 未完成 / 死路 / 待办 / 操作手册 |
 | [`docs/pt952g-openwrt-install.md`](docs/pt952g-openwrt-install.md) | 安装现状与维护手册：分区、ext4 overlay 机制、重刷与救砖、寄存器探测 |
 | [`docs/pt952g-usb5g-plan.md`](docs/pt952g-usb5g-plan.md) | USB 5G 上网方案（阶段 0~3 执行情况） |
 | [`docs/pt952g-openwrt-feasibility.md`](docs/pt952g-openwrt-feasibility.md) | 2026-12-13 的可行性评估快照 + 后续勘误 |
 | [`docs/legacy-en7526fu-bringup.md`](docs/legacy-en7526fu-bringup.md) | **历史文档，勿参考**：早期误判为 EN7526FU + TcBoot 时的刷机说明 |
-| [`rtl960x/`](rtl960x/) | 真正在用的目标文件：DTS、`device.mk`、`config.seed` |
+| [`rtl960x/`](rtl960x/) | 真正在用的目标文件：DTS、`device.mk`、`config.seed`、`patches/`（DSA / 内核 config / fstools） |
 
 ---
 

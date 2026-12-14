@@ -7,10 +7,23 @@
 /dts-v1/;
 
 #include "rtl960x.dtsi"
+#include <dt-bindings/input/input.h>
 
 / {
 	compatible = "yhtc,pt952g", "realtek,rtl960x-soc";
 	model = "YHTC PT952G";
+};
+
+/ {
+	keys {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
 };
 
 &chosen {
@@ -79,8 +92,12 @@
 				reg = <0x2b80000 0x800000>;
 			};
 
+			/* bank B root: one big rootfs partition. The squashfs image sits at
+			 * its head, the kernel auto-creates "rootfs_data" from the tail and
+			 * OpenWrt formats/mounts it as the writable ext4 overlay.
+			 */
 			partition@3380000 {
-				label = "r1";
+				label = "rootfs";
 				reg = <0x3380000 0x1780000>;
 			};
 
@@ -100,18 +117,54 @@
 };
 
 &mdio_ctrl {
-	PHY_C22(0, 0)
+	/* The RTL9607C has five internal GPHYs (mdio 0..4).  The four copper
+	 * LAN jacks are PHY/port 1..4; PHY0 exists but has no jack wired to it.
+	 */
 	PHY_C22(1, 1)
 	PHY_C22(2, 2)
 	PHY_C22(3, 3)
+	PHY_C22(4, 4)
 };
 
 &switch0 {
 	ethernet-ports {
-		SWITCH_PORT(0, 1, internal)
-		SWITCH_PORT(1, 2, internal)
+		/* Jack order on the panel is the reverse of the PHY order:
+		 * "1-千兆" (rightmost, gigabit PHY) is port 4, then 2/3/4-百兆
+		 * are ports 3/2/1.  Name the netdevs after the silkscreen.
+		 */
+		SWITCH_PORT(4, 1, internal)
+		SWITCH_PORT(3, 2, internal)
 		SWITCH_PORT(2, 3, internal)
-		SWITCH_PORT(3, 4, internal)
+		SWITCH_PORT(1, 4, internal)
+	};
+};
+
+/* usb-hcd: On-chip USB 2.0 host: EHCI + OHCI share one interrupt line.
+ * Addresses taken from the stock firmware boot log:
+ *   rtl86xx-ehci rtl86xx-ehci.1: irq 33, io mem 0x18021200
+ *   rtl86xx-ohci rtl86xx-ohci.1: irq 33, io mem 0x18020200
+ * The vendor numbers IRQs with a +8 offset from the GIC shared base,
+ * so irq 33 here is GIC_SHARED 41.
+ */
+/ {
+	usb_ohci: usb@18020200 {
+		compatible = "generic-ohci";
+		reg = <0x18020200 0x100>;
+
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SHARED 41 IRQ_TYPE_LEVEL_HIGH>;
+
+		status = "okay";
+	};
+
+	usb_ehci: usb@18021200 {
+		compatible = "generic-ehci";
+		reg = <0x18021200 0x100>;
+
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SHARED 41 IRQ_TYPE_LEVEL_HIGH>;
+
+		status = "okay";
 	};
 };
 

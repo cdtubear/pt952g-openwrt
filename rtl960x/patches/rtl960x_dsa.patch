@@ -1,0 +1,322 @@
+diff --git a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl960x/rtl960x_dsa.c b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl960x/rtl960x_dsa.c
+index 56956fb..c79fa0c 100644
+--- a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl960x/rtl960x_dsa.c
++++ b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl960x/rtl960x_dsa.c
+@@ -10,6 +10,7 @@
+ #include <linux/if_bridge.h>
+ #include <linux/if_vlan.h>
+ #include <linux/mfd/syscon.h>
++#include <linux/mii.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_mdio.h>
+@@ -25,7 +26,7 @@
+ #include "rtl960x_vlan.h"
+ 
+ /* Family-specific data and limits */
+-#define RTL960X_PHYADDRMAX		3
++#define RTL960X_PHYADDRMAX		4
+ #define RTL960X_PAGE_SELECT		31
+ 
+ /* Forced MAC ability of a port, used to force the CPU ports' link up */
+@@ -917,6 +918,37 @@ static enum dsa_tag_protocol rtl960x_dsa_get_tag_protocol(struct dsa_switch *ds,
+  * Context: Can sleep.
+  * Return: 0 on success, negative value for failure.
+  */
++
++/*
++ * C22 registers of the internal GPHYs sit at 0xa400 + reg * 2 in the switch
++ * OCP space. U-Boot parks every GPHY in power-down (BMCR bit 11) before
++ * handing over, and phylib never clears that bit on its own, so the GPHYs
++ * would never bring up a link. Power them up here, before they are probed.
++ */
++static void rtl960x_gphy_power_up(struct rtl960x_dsa *priv)
++{
++	const u32 bmcr_addr = RTL960X_PHY_OCP_ADDR_PHYREG_BASE + MII_BMCR * 2;
++	u16 bmcr;
++	int phy;
++
++	for (phy = 0; phy <= RTL960X_PHYADDRMAX; phy++) {
++		if (rtl960x_phy_ocp_read(priv, phy, bmcr_addr, &bmcr))
++			continue;
++		if (bmcr == 0xffff)
++			continue;
++		if (bmcr & BMCR_PDOWN)
++			rtl960x_phy_ocp_write(priv, phy, bmcr_addr,
++					      bmcr & ~BMCR_PDOWN);
++	}
++	usleep_range(3000, 5000);
++
++	for (phy = 0; phy <= RTL960X_PHYADDRMAX; phy++) {
++		bmcr = 0;
++		if (!rtl960x_phy_ocp_read(priv, phy, bmcr_addr, &bmcr))
++			dev_info(priv->dev, "gphy%d bmcr=%04x\n", phy, bmcr);
++	}
++}
++
+ static int rtl960x_setup_user_mdio(struct dsa_switch *ds)
+ {
+ 	struct rtl960x_dsa *priv = ds->priv;
+@@ -936,6 +968,8 @@ static int rtl960x_setup_user_mdio(struct dsa_switch *ds)
+ 		goto err_put_node;
+ 	}
+ 
++	rtl960x_gphy_power_up(priv);
++
+ 	bus->priv = priv;
+ 	bus->name = "Realtek user MII";
+ 	bus->read = rtl960x_user_mdio_read;
+@@ -958,203 +992,6 @@ err_put_node:
+ 	return ret;
+ }
+ 
+-/*
+- * Vendor gen2 gPHY bring-up, transliterated from the RTL9607C SDK
+- * (Lan_eth_change_default_apro_gen2 in re8670poll.c). The stock U-Boot only
+- * sets PHY_PATCH_DONE but never runs this, so the analog front end stays
+- * unconfigured and autonegotiation never completes.
+- */
+-#define PT952G_GPHY_APRO	1
+-
+-static u16 pt952g_apro_addr(u16 page, u16 reg)
+-{
+-	if (reg < 16 || reg >= 24)
+-		return 0xa400 + reg * 2;
+-
+-	return ((page & 0xfff) << 4) + (reg - 16) * 2;
+-}
+-
+-static int pt952g_apro_rd(struct rtl960x_dsa *priv, int phy, u16 page, u16 reg,
+-			  u16 *val)
+-{
+-	return rtl960x_phy_ocp_read(priv, phy, pt952g_apro_addr(page, reg), val);
+-}
+-
+-static int pt952g_apro_wr(struct rtl960x_dsa *priv, int phy, u16 page, u16 reg,
+-			  u16 val)
+-{
+-	return rtl960x_phy_ocp_write(priv, phy, pt952g_apro_addr(page, reg), val);
+-}
+-
+-/* read-modify-write: (val & ~mask) | set */
+-static void pt952g_apro_rmw(struct rtl960x_dsa *priv, int phy, u16 page,
+-			    u16 reg, u16 mask, u16 set)
+-{
+-	u16 v;
+-
+-	if (pt952g_apro_rd(priv, phy, page, reg, &v))
+-		return;
+-
+-	pt952g_apro_wr(priv, phy, page, reg, (v & ~mask) | set);
+-}
+-
+-
+-static u32 pt952g_efuse_read(struct rtl960x_dsa *priv, u16 entry)
+-{
+-	u32 v = 0xbeef, i;
+-
+-	regmap_write(priv->map, 0x1c, 0x10000 | entry);
+-	for (i = 0; i < 2000; i++) {
+-		if (!regmap_read(priv->map, 0x20, &v) && !(v & 0x10000))
+-			break;
+-		udelay(5);
+-	}
+-
+-	return v;
+-}
+-
+-static void pt952g_otp_dump(struct rtl960x_dsa *priv)
+-{
+-	char line[160];
+-	u32 bond = 0, cont = 0;
+-	int e, off;
+-
+-	regmap_read(priv->map, 0x23024, &bond);
+-	regmap_read(priv->map, 0x23018, &cont);
+-	dev_info(priv->dev, "PT952G efuse bond_rslt=%08x bond_content=%08x\n",
+-		 bond, cont);
+-
+-	for (e = 0; e < 0x40; e += 8) {
+-		off = 0;
+-		for (int i = e; i < e + 8; i++) {
+-			u32 r1 = pt952g_efuse_read(priv, i);
+-			u32 r2 = pt952g_efuse_read(priv, i);
+-			off += scnprintf(line + off, sizeof(line) - off,
+-					 "%02x:%04x/%04x ", i, r1 & 0xffff, r2 & 0xffff);
+-		}
+-		dev_info(priv->dev, "PT952G otp %03x: %s\n", e, line);
+-	}
+-}
+-
+-static void pt952g_gphy_patch(struct rtl960x_dsa *priv)
+-{
+-	u32 v32, cal[5];
+-	u16 v;
+-	int phy, i;
+-
+-	pt952g_otp_dump(priv);
+-
+-	/* 1) vendor: make sure every GPHY is powered down first */
+-	for (phy = 0; phy < 4; phy++)
+-		pt952g_apro_rmw(priv, phy, 0xa40, 0, 0, BIT(11));
+-
+-	/* 2) vendor: mark the PHY patch as done */
+-	if (!regmap_read(priv->map, 0x114, &v32))
+-		regmap_write(priv->map, 0x114, v32 | BIT(0));
+-
+-	/*
+-	 * 3) rev A/0 calibration (SDK _dal_rtl9607c_switch_phyCal):
+-	 *    OTP entries CAL_LONG_START_ENTRY(14)+i hold four 4-bit RC trim
+-	 *    codes; each nibble gets +7 (saturating) and is written to the
+-	 *    ADC RC calibration registers 0xbcdc / 0xbcde of PHY (4-i).
+-	 */
+-	for (i = 0; i < 5; i++) {
+-		u32 val = pt952g_efuse_read(priv, 14 + i) & 0xffff;
+-		u32 a = (val & 0xf) + 7;
+-		u32 b = ((val >> 4) & 0xf) + 7;
+-		u32 c = ((val >> 8) & 0xf) + 7;
+-		u32 d = ((val >> 12) & 0xf) + 7;
+-
+-		if (a > 0xf) a = 0xf;
+-		if (b > 0xf) b = 0xf;
+-		if (c > 0xf) c = 0xf;
+-		if (d > 0xf) d = 0xf;
+-		cal[i] = a | (b << 4) | (c << 8) | (d << 12);
+-	}
+-
+-	for (i = 0; i < 5; i++) {
+-		phy = 4 - i;
+-		if (phy > 3)
+-			continue;
+-		pt952g_apro_wr(priv, phy, 0xbcd, 22, cal[i] & 0xffff);	/* 0xbcdc */
+-		pt952g_apro_wr(priv, phy, 0xbcd, 23, cal[i] & 0xffff);	/* 0xbcde */
+-		v = 0;
+-		pt952g_apro_rd(priv, phy, 0xbcd, 22, &v);
+-		dev_info(priv->dev, "PT952G revA cal phy%d rc=%04x (rb %04x)\n",
+-			 phy, cal[i], v);
+-	}
+-
+-	/* 4) enable the copper side and restart autoneg */
+-	for (phy = 0; phy < 4; phy++)
+-		pt952g_apro_rmw(priv, phy, 0xa40, 0, BIT(11), BIT(12) | BIT(9));
+-
+-	/* 5) check the switch-side forced ability, which overrides the PHY ANA */
+-	for (phy = 0; phy < 4; phy++) {
+-		u32 abl = 0xdead, fm = 0xdead;
+-
+-		regmap_read(priv->map, 0x1cc + phy * 4, &abl);
+-		regmap_read(priv->map, 0x238 + phy * 4, &fm);
+-		dev_info(priv->dev, "PT952G port%d ability=%08x force_mode=%08x\n",
+-			 phy, abl, fm);
+-	}
+-
+-	/* stop the switch from forcing (zero) abilities onto the PHYs */
+-	for (phy = 0; phy < 4; phy++)
+-		regmap_write(priv->map, 0x238 + phy * 4, 0);
+-
+-	for (phy = 0; phy < 4; phy++) {
+-		u16 ana = 0, gb = 0;
+-
+-		pt952g_apro_rmw(priv, phy, 0xa40, 0, 0, BIT(15));
+-		msleep(60);
+-		pt952g_apro_rd(priv, phy, 0xa40, 4, &ana);
+-		pt952g_apro_rd(priv, phy, 0xa40, 9, &gb);
+-		dev_info(priv->dev, "PT952G after unfreeze phy%d ana=%04x gb=%04x\n",
+-			 phy, ana, gb);
+-	}
+-
+-	dev_info(priv->dev, "PT952G gphy revA patch applied\n");
+-}
+-
+-#define PT952G_PHYDBG 1
+-#if defined(PT952G_PHYDBG)
+-static struct rtl960x_dsa *pt952g_priv;
+-
+-static void pt952g_dump_phy(struct work_struct *w)
+-{
+-	struct rtl960x_dsa *priv = pt952g_priv;
+-	u16 bmcr, bmsr, ana, lpa, gb, st, pcs, ado, rc, rce, r0, r2, amp;
+-	int phy;
+-
+-	for (phy = 0; phy < 4; phy++) {
+-		bmcr = bmsr = ana = lpa = gb = 0xbeef;
+-		rtl960x_phy_ocp_read(priv, phy, 0xa400, &bmcr);
+-		rtl960x_phy_ocp_read(priv, phy, 0xa402, &bmsr);
+-		rtl960x_phy_ocp_read(priv, phy, 0xa404, &ana);
+-		rtl960x_phy_ocp_read(priv, phy, 0xa40a, &lpa);
+-		rtl960x_phy_ocp_read(priv, phy, 0xa412, &gb);
+-		dev_info(priv->dev, "PT952G post phy%d bmcr=%04x bmsr=%04x ana=%04x lpa=%04x gb=%04x\n",
+-			 phy, bmcr, bmsr, ana, lpa, gb);
+-	}
+-
+-	for (phy = 0; phy < 4; phy++) {
+-		st = pcs = ado = rc = rce = r0 = r2 = amp = 0xbeef;
+-		rtl960x_phy_ocp_read(priv, phy, 0xa420, &st);
+-		rtl960x_phy_ocp_read(priv, phy, 0xa600, &pcs);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbcfc, &ado);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbcdc, &rc);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbcde, &rce);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbce0, &r0);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbce2, &r2);
+-		rtl960x_phy_ocp_read(priv, phy, 0xbcac, &amp);
+-		dev_info(priv->dev, "PT952G cal phy%d st=%04x pcs=%04x ado=%04x rc=%04x/%04x r0=%04x r2=%04x amp=%04x\n",
+-			 phy, st, pcs, ado, rc, rce, r0, r2, amp);
+-	}
+-}
+-
+-static DECLARE_DELAYED_WORK(pt952g_dw, pt952g_dump_phy);
+-#endif
+-
+ static int rtl960x_dsa_setup(struct dsa_switch *ds)
+ {
+ 	struct rtl960x_dsa *priv = ds->priv;
+@@ -1162,11 +999,6 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
+ 	struct dsa_port *dp;
+ 	int ret;
+ 
+-#if defined(PT952G_PHYDBG)
+-	pt952g_priv = priv;
+-	pt952g_gphy_patch(priv);
+-#endif
+-
+ 	/*
+ 	 * Start with all ports completely isolated and not learning, the CPU
+ 	 * and unused ports included, as rtl8365mb does. Learning is enabled
+@@ -1232,20 +1064,8 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
+ 	 * PHY_PATCH_DONE enables PHY control via SoC. This is required for PHY
+ 	 * access, including patching and must be set before the PHYs are probed.
+ 	 */
+-	/* PT952G: leave GPHY_MISC untouched, the vendor bootloader already
+-	 * patched the GPHYs; setting PATCH_DONE from Linux drops the link.
+-	 */
+-	{
+-		u32 gv = 0;
+-		if (!regmap_read(priv->map, RTL960X_WRAP_GPHY_MISC, &gv))
+-			dev_info(priv->dev, "PT952G gphy_misc = %08x (not touched)\n", gv);
+-	}
+ 
+ 	ret = rtl960x_setup_user_mdio(ds);
+-#if defined(PT952G_PHYDBG)
+-	pt952g_priv = priv;
+-	schedule_delayed_work(&pt952g_dw, 8 * HZ);
+-#endif
+ 	return ret;
+ }
+ 
+@@ -1415,7 +1235,7 @@ static void rtl960x_dsa_phylink_get_caps(struct dsa_switch *ds, int port,
+ {
+ 	switch (port) {
+ 	/* Ports connected to the integrated GPHYs. There is no MII pinout. */
+-	case 0 ... 3:
++	case 0 ... 4:
+ 		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
+ 			  config->supported_interfaces);
+ 		/*
+@@ -1547,7 +1367,6 @@ static const struct dsa_switch_ops rtl960x_dsa_ops = {
+ 	.port_change_mtu	= rtl960x_port_change_mtu,
+ 	.port_max_mtu		= rtl960x_port_max_mtu,
+ };
+-
+ static int rtl960x_dsa_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;

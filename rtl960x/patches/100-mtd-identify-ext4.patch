@@ -1,0 +1,30 @@
+--- a/libfstools/mtd.c
++++ b/libfstools/mtd.c
+@@ -225,6 +225,27 @@
+ 		return FS_JFFS2;
+ 	}
+ 
++	/*
++	 * Raw MTD partitions are not exposed as block devices carrying a
++	 * PARTNAME uevent property, so the partname driver never matches them.
++	 * Probe the filesystem superblock magic here so ext4/f2fs overlays on
++	 * raw NAND can be detected as well.
++	 */
++	{
++		__u32 magic = 0;
++
++		if (lseek(p->fd, 0x400, SEEK_SET) >= 0 &&
++		    read(p->fd, &magic, sizeof(magic)) == sizeof(magic) &&
++		    magic == cpu_to_le32(0xF2F52010))
++			return FS_F2FS;
++
++		magic = 0;
++		if (lseek(p->fd, 0x438, SEEK_SET) >= 0 &&
++		    read(p->fd, &magic, sizeof(magic)) == sizeof(magic) &&
++		    (le32_to_cpu(magic) & 0xffff) == 0xef53)
++			return FS_EXT4;
++	}
++
+ 	return FS_NONE;
+ }
+ 
