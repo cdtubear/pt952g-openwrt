@@ -783,3 +783,68 @@ rootfs 3 670 020 B（`ea2fd8e0`）一次完整烧写的分段实测：
 
 - 原厂固件下 ICMP/TCP 80/23 不通（`Request timed out`、端口 closed），但 DHCP + ARP 已足以证明数据面正常，ICMP 很可能被原厂防火墙挡掉；
 - 原厂 root 口令不在 rootfs 里（`/etc/passwd` 是 `-> /var/passwd`，运行时由 `monitord` 按 `config` 分区配置生成），从备份里翻不到明文，因此**没能在原厂固件里直接 dump 交换机寄存器**；若要抄原厂寄存器值，需要从 `config` 分区（`mtd3.bin`）里找账号配置，或改走"原厂内核 + 自己的读寄存器手段"这条路。
+
+---
+
+## 14. 第 31 版：`PHY_PATCH_DONE` 取证 + 一次把串口打死的操作事故（2026-12-15）
+
+本节只做**取证**和**记账**，没有产出新镜像 —— 实机仍然是第 30 版（内核 `90e89742` / rootfs `ea2fd8e0`）。
+
+### 14.1 `/proc/usbpoke` 到底支持什么（源码实读）
+
+`/proc/usbpoke` 不是一个独立驱动，它挂在 **时钟驱动** `drivers/clk/realtek/clk-rtl83xx.c` 里（`rtl960x_usb_gate_init()` → `proc_create("usbpoke", 0200, ...)`），只开放 write、不开放 read。命令表（源码 `rtl960x_usbpoke_write()`，1100 行起）：
+
+| 命令 | 语法 | 行为 |
+|---|---|---|
+| `r` | `r <偏移hex> [个数hex]` | 从偏移开始**连续**读 N 个 32 位寄存器，每个都 `pr_info` 一行；**省略个数时 N=1** |
+| `w` | `w <偏移hex> <值hex>` | 整字写入，回显 `usbpoke: <偏移> <- <值>` |
+| `m` | `m <偏移hex> <掩码hex> <值hex>` | 读改写：`(old & ~mask) \| (v & mask)`，回显 `old -> new` |
+| `p` | `p` | 重放原厂 USB PHY 初始化序列（`rtl960x_usb_phy_run(1)`） |
+
+要点：**偏移是相对 `0x18000000` 的**，交换机基址 `0x1b000000` → 写交换机寄存器时偏移要加 `0x3000000`。
+
+### 14.2 本轮拿到的关键数值
+
+```
+echo "r 3000114" > /proc/usbpoke
+→ usbpoke: 3000114 = 00000000
+```
+
+`0x114` 就是驱动里的 `RTL960X_WRAP_GPHY_MISC`，`BIT(0)` = `RTL960X_PHY_PATCH_DONE`。读回 **0** 意味着：
+
+1. 该位确实**没有被置起**；
+2. 与源码静态检查的结论完全吻合 —— `WRAP_GPHY_MISC` / `PHY_PATCH_DONE` 在 `rtl960x_dsa.c` 里只有 `#define` 和注释（注释写明"PHY_PATCH_DONE 让 SoC 接管 PHY 控制，必须在 PHY 被 probe 之前置位"），**全驱动没有任何一处代码去写它**；
+3. 这是目前 LAN 不转发的最强单一嫌疑之一，但**还没有被实验证实**（置位动作没做成，见下）。
+
+### 14.3 事故记录：一条 `r` 命令把串口打死
+
+为了验证"置位后 LAN 是否恢复"，执行了 `echo "w 3000114 1" > /proc/usbpoke`。问题出在同一次会话里紧邻的一条 `r`：**个数参数被传成了一个巨大的值**，驱动 `while (n--) { pr_info(...); a += 4; }` 就开始从 `0x3000114` 一路往后 dump，读不到的地方照样打印 `bad0bad0`（读不报错，所以循环不会自己中断）。
+
+后果与教训：
+
+- 115200 波特率下每秒只能吐出几百字节，一次 dump 就是几十万行，**串口带宽被 100% 占死**；
+- 打印发生在**发起 `write()` 的那个进程的内核上下文里**，所以 `Ctrl-C`、`Ctrl-\` 全部无效 —— 信号要等 `write()` 返回才可能被处理，而它永远不返回；
+- shell 被这个 `write()` 挡住，**后面输入的命令只会被 tty 回显、不会被执行**；
+- 唯一恢复手段是**断电重新上电**（软件方式复位会让 SPL 卡死，同样不能用）。
+
+由此定下的三条硬规则，写进操作手册：
+
+1. **只用 `w` 和 `m`，不要用 `r`**；必须读回时，只允许 `r <偏移>` 且**显式带个数 1**（写成 `r 3000114 1`）；
+2. **一次串口会话只发一条 usbpoke 命令**，回显确认后再发下一条，绝不把 `w` 和 `r` 串在同一个 cmd 文件里；
+3. 驱动侧给 `n` 加硬上限（建议 64），`n > 64` 直接 `-EINVAL` —— 这属于必须修的防护，已列入待办。
+
+### 14.4 下一轮怎么接着做（不动硬件、不需要重新取证）
+
+1. **先补防护再上机**：把 `usbpoke` 的 `r` 个数钳到 64，顺手加一条 `r1 <偏移>` 单读命令，避免重演 14.3；
+2. **验证 `PHY_PATCH_DONE` 假设**：`echo "m 3000114 1 1" > /proc/usbpoke`（掩码写，比裸 `w` 安全），然后**电脑侧打流量 + 设备侧 `cat /sys/class/net/lan3/statistics/rx_packets`**，一条命令看结果；
+3. 若置位无效，按第 13 节列的候选继续：CPU tag `insert/aware`、用户端口 enable、`MII/RGMII` mux、L2 表 `hit_bit` 导致的 `-ENOSPC`；
+4. 每验证一条就把结论回填本文件，并且**只有确认有效才回填镜像** —— 配置类改动直接写 overlay，几秒钟生效，不用付 13 分钟的刷机成本。
+
+### 14.5 本轮之后仍未完成的事（与 README 第 9 节同步）
+
+- **LAN 数据面仍然不通**：这是用户核心诉求"4 个 LAN 口做下游"的唯一拦路石，硬件已排除，责任在驱动；
+- **网页/SSH 刷机仍不可用**：依赖 LAN 通；U-Boot 侧没有 `ping`、`tftpboot` 也不可用，因此"网线传固件"这条路当前是死的，唯一通道仍是串口（优化后约 13 分钟/次）；
+- `init.d/usbmodem` 模块加载顺序（`cdc_mbim`/`qmi_wwan` 在 `cdc-wdm` 之前，报 `Unknown symbol usb_cdc_wdm_register`）；
+- 构建树改动（`uci-defaults`、`hotplug`、12 个 `.ko`、`config-6.18`、`usb.mk`、`.config`）尚未导出成 git 补丁；
+- `mtd8 rootfs_data` 启动报 `jffs2: cannot read OOB`（overlay 实为 ext4，不影响）；
+- WiFi、LED、GPON/EPON、VoIP：板上无 radio、LED 属交换机闭源引擎、光口 23 个闭源 ko，均已判定不做。

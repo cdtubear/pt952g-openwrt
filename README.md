@@ -19,6 +19,12 @@
 > - rootfs `3 670 020 B / crc32 ea2fd8e0`，写入后回读 CRC 一致；内核未变 `90e89742`。
 > - **USB 上网棒开箱即用**：冷启动后 `dmesg` 里 `USB disconnect` 计数为 **0**，`eth1` 自动拿到 `192.168.10.100/24`（棒子网关 `192.168.10.1`，RTT 0.9 ms）。公网未通是因为该棒子自身没有数据服务，不是链路问题。
 > - **刷机提速**：U-Boot 控制台实测只支持 115200（921600/460800/230400 全部无响应）；`flash4.ps1` 改为只擦/只回读"写入长度对齐 128 KB"的范围，单次 rootfs 从 **18 分 40 秒**降到约 **13 分钟**。详见第 12.1 节。
+>
+> **第 31 版（进行中，未产出镜像，2026-12-15）**
+> - 方向：第 13 节已用原厂固件证明 **LAN 硬件没问题**，因此本轮只做驱动侧取证，不再动硬件接线。
+> - 取证结果：`/proc/usbpoke` 读交换机寄存器 `0x3000114`（即 `WRAP_GPHY_MISC`，基址 `0x1b000000` + `0x114`）= **`00000000`**，确认 `PHY_PATCH_DONE = BIT(0)` 这一位**从未被置起**，与驱动源码里"定义了但全驱动没有任何一处去写它"完全一致。
+> - 尝试用 `echo "w 3000114 1" > /proc/usbpoke` 把它置位做验证时**踩了自己挖的坑**：同一次会话里 `r` 命令的参数被传成"从该偏移一路往后读"，驱动 `pr_info` 把寄存器整片 dump 打进串口，115200 下每秒只能吐几百字节，**shell 卡在这次 `write()` 里，Ctrl-C 也打不断**，控制台彻底不可用 —— 本轮就此停下，等断电冷启动恢复。（`r` 的正确用法是 `r <偏移> <个数>`，省略个数即为 1 条，见第 14 节。）
+> - 因此现在的实机固件**仍然是第 30 版**（内核 `90e89742` / rootfs `ea2fd8e0`），没有被本轮改动污染。
 
 ---
 
@@ -177,10 +183,12 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ## 7. 已知问题
 
-### 7.1 以太网数据面 —— 已恢复（第 12 版）
-- 第 11 版启用 `SWAP_IO_SPACE` 后交换机 regmap 被连带字节翻转，`failed to read PHY1 reg 02 @ a404, ret -ETIMEDOUT`，LAN 全断
-- 第 12 版给 GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` 后：`gphy1..4 bmcr=1140`、`lan1..lan4` 的 PHY 全部注册、`DSA: tree 0 setup`、`Link is Up - 1Gbps/Full`，PC `ping 192.168.1.1` 0 ms 通
-- 历史现象（第 10 版之前）：链路 Up 但 `rx_packets` 全 0、双向 ARP 不通 —— 属早期状态，现已不成立
+### 7.1 以太网数据面 —— **仍不通**（第 30/31 版实测，硬件已排除）
+- 第 11 版启用 `SWAP_IO_SPACE` 后交换机 regmap 被连带字节翻转，`failed to read PHY1 reg 02 @ a404, ret -ETIMEDOUT`，LAN 全断；第 12 版给 GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` 后 PHY 全部注册、`Link is Up`。
+- **但那条"`ping 192.168.1.1` 0 ms 通"是误判**：第 12 版内核其实 panic 了（SPI-NAND ECC 没跟 `__raw_*`），应答来自别的机器。第 29/30 版重新取证：链路层 `100M/Full` 正常、`lan3` `operstate=up`，可 `rx_packets` / `tx_packets` **双向都是 0**，交换机端口一个帧都不转发。
+- 已排除：插错口（4 个口都试过）、VLAN 划分、帧长、端口 MAC 能力、STP、dnsmasq 配置。
+- **第 13 节的原厂对照实验已把硬件彻底排除**：同一块板子刷原厂固件，电脑能拿到 `192.168.1.2/24` 且 ARP 解出 `192.168.1.1 → 34-E7-1C-83-63-8C`，二层双向正常。所以问题 100% 在 `rtl960x_dsa` 驱动 / 板级初始化。
+- 当前最强嫌疑：CPU 端口 tag 的 insert/aware 配置、端口 enable 与 MII/RGMII mux、`WRAP_GPHY_MISC` 的 `PHY_PATCH_DONE` 未置位（已实测为 0，见第 31 版状态块）。
 
 ### 7.2 其他
 - WAN 口只有百兆（lan4）；要千兆上行需把 lan1/lan4 角色对调
@@ -205,10 +213,17 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ## 9. 待办
 
-- [x] **USB**：控制器复位打通（`SWAP_IO_SPACE`，第 11 版），EHCI/OHCI 均 `1 port detected`
-- [x] **以太网**：LAN 数据面恢复（`REGMAP_ENDIAN_BIG`，第 12 版），`ping 192.168.1.1` 正常
-- [ ] **USB**：插 5G 上网棒，验证 `usb0` 与 `kmod-usb-net-rndis` / `kmod-usb-net-cdc-ncm`
-- [ ] 5G 上网棒接入（WAN）+ 下游 LAN NAT
+- [x] **USB 控制器**：复位打通（`SWAP_IO_SPACE`，第 11 版），EHCI/OHCI 均 `1 port detected`
+- [x] **USB 中断号**：`GIC_SHARED 17`（第 15 版）
+- [x] **USB 驱动集**：50 个 `.ko` 进镜像，`cdc_ether/cdc_ncm/rndis_host/option/...` 全部注册（第 16/29 版）
+- [x] **USB WAN**：4G 上网棒零掉线、`eth1` 自动拿租约，已固化 `97-pt952g-wwan` + `10-wwan`（第 30 版）
+- [x] **刷机提速**：只擦/只回读写入范围，单次约 13 分钟（第 30 版，`flash4.ps1`）
+- [ ] **LAN 数据面**（核心待办）：交换机端口双向零帧，硬件已由原厂固件排除，需在 `rtl960x_dsa` 侧对照修复
+- [ ] **网页/SSH 刷机**：依赖 LAN 通了才有意义；U-Boot 无 `ping`/TFTP，暂不可用
+- [ ] `init.d/usbmodem` 里 `cdc_mbim`/`qmi_wwan` 排在 `cdc-wdm` 之前，报 `Unknown symbol usb_cdc_wdm_register (err -2)`，镜像里调换模块加载顺序即可
+- [ ] **`/proc/usbpoke` 加防护**：让 `r` 的个数参数硬上限 64，避免再把整片寄存器 dump 打进 115200 串口（第 31 节事故）
+- [ ] **构建树改动导出为 git 补丁**：`uci-defaults/97-pt952g-wwan`、`hotplug.d/usb/10-wwan`、12 个 `.ko`、`config-6.18`、`usb.mk`、`.config` 目前只在 WSL `/srv/openwrt`，未进仓库
+- [ ] `mtd8 rootfs_data` 启动报 `jffs2: cannot read OOB`（overlay 实际用 ext4，不影响使用）
 - [ ] 维护手册补 USB 章节，更新 `docs/pt952g-usb5g-plan.md` 的实测结论
 - [ ] 把 USB PHY 回放从"内联进 `ehci/ohci-platform.c`"整理成独立 `phy` 驱动（可选，便于上游化）
 
