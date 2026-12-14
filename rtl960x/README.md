@@ -4,18 +4,24 @@ This directory contains everything needed to add Youhua **PT952G** (board `PT936
 **realtek/rtl960x** subtarget of OpenWrt main. It is applied on top of a clean upstream checkout by
 `.github/workflows/build.yml`.
 
+> Project status and outstanding issues: see the repository `README.md` and
+> `docs/pt952g-usb-progress.md`. Short version: the system runs from NAND bank B with an ext4
+> overlay and LuCI, the 4 LAN ports are configured as DSA, **USB host still fails HCRESET** and the
+> **LAN data path does not pass frames yet**.
+
 ## Why rtl960x and not econet
 
-The device boots a `RTL9607C/RTL9603C PRELOADER Bismarck3.5` and U-Boot reports `Board:RTL9603C`.
-`/proc/cpuinfo` shows a MIPS interAptiv with two VPEs at 950 MHz / 500 MHz, which is exactly the
-RTL9603C configuration (950 + 500). It is **not** an EN7526FU/TcBoot machine, so the `econet`
-target files kept elsewhere in this repo do not apply to this hardware.
+The device boots a `RTL9607C/RTL9603C PRELOADER Bismarck3.5` and U-Boot reports `Board:RTL9603C`
+(that is the family name printed by this silicon; the SoC is **RTL9607C**, subtype 08, rev A).
+`/proc/cpuinfo` shows a MIPS interAptiv with `VPE topology {2,2}` at 950 MHz. It is **not** an
+EN7526FU/TcBoot machine, so the `econet` target files kept elsewhere in this repo do not apply to
+this hardware.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `rtl9603_yhtc_pt952g.dts` | device tree: 256 MB RAM, 256 MB SPI-NAND partition layout, 4× GE switch ports, both PCIe slots |
+| `rtl9603_yhtc_pt952g.dts` | device tree: 256 MB RAM, 256 MB SPI-NAND partition layout, 4× GE switch ports, USB EHCI/OHCI, reset button |
 | `device.mk` | `Device/yhtc_pt952g` block appended to `target/linux/realtek/image/rtl960x.mk` |
 | `config.seed` | minimal `.config` selecting `realtek/rtl960x` + this device |
 
@@ -27,25 +33,31 @@ target files kept elsewhere in this repo do not apply to this hardware.
 | 0x0C0000 | 0x20000 | u-boot-env | |
 | 0x0E0000 | 0x20000 | u-boot-env2 | |
 | 0x100000 | 0xB00000 | config | stock config |
-| 0xC00000 | 0x800000 | k0 | stock kernel, read-only |
-| 0x1400000 | 0x1780000 | r0 | stock rootfs, read-only |
-| 0x2B80000 | 0x800000 | k1 | **OpenWrt kernel target** |
-| 0x3380000 | 0x1780000 | r1 | **OpenWrt rootfs target** |
+| 0xC00000 | 0x800000 | k0 | stock kernel, never written |
+| 0x1400000 | 0x1780000 | r0 | stock rootfs, never written |
+| 0x2B80000 | 0x800000 | k1 | **OpenWrt kernel** |
+| 0x3380000 | 0x1780000 | r1 | **OpenWrt rootfs** |
 | 0x4B00000 | 0x3000000 | osgi | stock |
 | 0x7B00000 | 0x8000000 | app | stock |
 
-Bank A (`k0`/`r0`) stays untouched; only bank B is written once flashing is attempted.
+Bank A (`k0`/`r0`) stays untouched; only bank B is written.
 
 ## Current stage
 
-Only initramfs booting is validated as a concept. The image is loaded over TFTP from U-Boot
-(`tftpboot` + `bootm`), nothing is written to flash:
+- Kernel and rootfs are **written to NAND bank B**; U-Boot boots from there by default.
+- `/overlay` is **ext4** (19.2 MB). jffs2 always fails on this SPI-NAND with `error -77`, so the
+  overlay needs the `fstools` ext4-identify patch plus a pre-formatted ext4 image written to
+  `rootfs_data` (see `docs/pt952g-openwrt-install.md`).
+- LuCI is installed: `http://192.168.1.1`, `root` / `pt952g123`.
+- Reset button works (`gpio1` line 5, GPIO 549, active low).
+- Flashing: **serial YMODEM through U-Boot `loady`** is the only reliable path right now.
+  `tftpboot` cannot be used from U-Boot (the switch chip is not initialised there, so the LAN ports
+  have no link), and LuCI `sysupgrade` waits on the LAN data-path bug.
+- Cold boot only: `reboot -f` from OpenWrt leaves the SPL stuck, the board needs a power cycle.
 
-```
-setenv ipaddr 192.168.1.3
-setenv serverip 192.168.1.7
-tftpboot 0x83000000 openwrt-...-initramfs-kernel.bin
-bootm 0x83000000
-```
+## USB
 
-U-Boot has `bootdelay=1`, so the autoboot prompt window is one second.
+Both controllers are described in the DTS (`usb@18020200` OHCI, `usb@18021200` EHCI). The vendor
+power-up sequence replayed from the Realtek GPL drop gets the controllers to register their buses,
+but `HCRESET` never completes (`can't setup: -145`); details, register dumps and the list of
+addresses that lock up the bus are in `docs/pt952g-usb-progress.md`.

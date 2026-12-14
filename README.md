@@ -1,120 +1,184 @@
-# 友华 PT952G (EN7526FU) OpenWrt 刷机与运维续接文档
+# PT952G（RTL9607C）OpenWrt 移植与运维
 
-> 本文档整理了 **友华 PT952G** 从原厂系统破解、分区备份、TTL 调试、GitHub Actions 云端定制编译，到最终写入 256MB SPI-NAND 闪存并持久化运行 **OpenWrt 6.18** 的完整过程与关键参数。任何新对话直接读取本文件即可无缝接续后续配置或升级。
-
----
-
-## 1. 硬件规格与关键接口
-
-| 项目 | 实测参数 |
-| :--- | :--- |
-| **设备型号 / 主板丝印** | 友华 PT952G（中国联通定制 GPON）/ `PT936G REV1.0` |
-| **主控 SoC** | **EcoNet EN7526FU**（`EN751221` 家族，MIPS 34Kc 双核四线程 900MHz，大端 `mips`） |
-| **内存 (RAM)** | **256 MB** DDR3（OpenWrt 下可用约 `243 MB`） |
-| **闪存 (Flash)** | **256 MB** Toshiba SPI-NAND (`TC58CVG1S3H`)，`en75_bmt` 坏块池 `163` 块，可用 `235 MiB` |
-| **2.4G 无线** | **MediaTek MT7603E**（PCIe，`kmod-mt7603` 原生开源驱动） |
-| **USB 接口** | **xHCI USB 3.0 / 2.0**（`xhci-mtk`，支持 `usb-storage` / `uas` / USB 网卡） |
-| **Bootloader** | **TcBoot**（`EN751221 ... version 1.1 free bootbase`） |
-| **TTL 串口焊盘 (`J521`)** | 位于主控 `EN7526FU` 右上方，从左到右依次为 **`VCC | TX | RX | GND`**<br>仅接 `TX`、`RX`、`GND`（3.3V），**切勿接 `VCC`**；波特率 `115200` 8N1 |
+> **状态（2026-12-14 21:00）**
+> 系统已可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置。
+> **两个未解决项**：① USB 主机控制器复位不通过（`-145`，正在按厂商 PHY 序列攻）；② 以太网**数据面**不通（链路 Up 1Gbps 但收不到任何帧）。
+> 详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md)。
 
 ---
 
-## 2. 当前运行环境与访问方式
+## 1. 这台机器到底是什么（实测，不是推断）
 
-* **OpenWrt 版本**：`OpenWrt SNAPSHOT (main)`，内核 `Linux 6.18.66`（2026-12-05 编译）
-* **网页后台（Argon 简体中文）**：`http://192.168.222.250`
-* **SSH 访问**：`ssh root@192.168.222.250`（当前密码：`root123`）
-* **时区**：`Asia/Shanghai` (`CST-8`)
-* **网络策略**：
-  * 已预置关闭 `dnsmasq`（IPv4 DHCP）和 `odhcpd`（IPv6 RA/DHCPv6），**可安全直插主交换机而不干扰主网**。
-  * 当前 `eth0` 接管内置交换机，4 个黄色网口硬件互通，可直接作为 **4 口交换机 + 2.4G AP + 旁路由** 使用。
-* **闪存持久化**：`/overlay`（`/dev/ubi0_1` UBIFS）总计 `173.5 MB`，**剩余可用约 `168.7 MB`**，断电重启配置与软件不丢失。
-* **已内置核心模块与软件**：
-  * 内核模块：`kmod-tun`、`kmod-wireguard`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-mt7603`、`kmod-usb3`、`kmod-usb-storage`、`kmod-usb-storage-uas`、`kmod-fs-ext4/vfat/exfat/ntfs3`、`kmod-usb-net-rndis`、`kmod-usb-net-cdc-ether`
-  * 应用与界面：`luci-theme-argon`、全套简体中文包（`luci-i18n-base-zh-cn` 等）、`luci-app-ttyd`、`luci-app-wol` (`etherwake`)、`luci-app-upnp`、`luci-proto-wireguard`、`zerotier`、`htop`、`curl`、`iperf3`、`nano`
+| 项目 | 实测值 |
+|---|---|
+| 型号 / 主板 | 友华 PT952G（联通定制 GPON） / `PT936G REV1.0` |
+| SoC | **Realtek RTL9607C**（subtype 08，rev A），MIPS interAptiv 大端，`VPE topology {2,2}`，CPU0 950MHz |
+| 内存 | 256 MB DDR3（OpenWrt 可用约 243 MB） |
+| 闪存 | 256 MB SPI-NAND，128 KB 擦除 / 2 KB 页 |
+| Bootloader | **U-Boot 2011.12.NA-svn5097**，提示符 `9607C/9603C#`，`bootdelay=1` |
+| 以太网 | RTL960x 内置交换机（DSA `rtl960x-switch`）+ LUNA GMAC |
+| USB | RTL9607C 片内 **EHCI `0x18021200` + OHCI `0x18020200`**，共享中断 41 |
+| 无线 | **无 radio**（`/sys/bus/{pci,sdio}/devices` 全空，原厂自己也报 `wlan0: No such device`） |
+| 光口 | 原厂 EPON（23 个闭源 ko），主线无驱动，放弃 |
+| MAC / OMCI / 条码 | `34:E7:1C:83:63:8C` / `YHTC1C83638C` / `XT0189YH0000534` |
 
----
-
-## 3. 本地备份与仓库路径索引
-
-* **原厂全套救砖备份**：`e:\work\pt952g_backup\`
-  * `mtd0_bootloader.bin` (256 KB) / `tcboot_decompressed.bin` (解压后 `193,552` 字节)
-  * `mtd1_romfile.bin` (256 KB) / `romfile.cfg` (XML 明文配置)
-  * `mtd2_kernel.bin` (~1.63 MB) / `mtd3_rootfs.bin` (~16.4 MB)
-  * `mtd4_tclinux.bin` (20 MB，**刷回原厂用此文件**)
-  * `mtd10_reservearea.bin` (1.75 MB，含 MAC/SN/校准数据)
-* **正式版 OpenWrt 固件产物**：`e:\work\pt952g_release\`
-  * `tclinux_patched.trx`：**修正过 `2RDH` 总长度与 CRC32** 的 `TcBoot` 首次刷机包
-  * `openwrt-econet-en751221-youhua_pt952g-squashfs-sysupgrade.bin`：**后续网页升级包**
-  * `openwrt-econet-en751221-youhua_pt952g-squashfs-tclinux.trx`（原始未修正头版本）
-  * `openwrt-econet-en751221-youhua_pt952g-initramfs-kernel.bin`（内存版，注意 12.6MB 超出 TcBoot 内存解压上限，仅作参考）
-  * `openwrt-econet-en751221-youhua_pt952g.manifest`
-* **云端编译配置仓库**：`e:\work\pt952g-openwrt\`（GitHub：`drq1/pt952g-openwrt`）
-  * `.github/workflows/build.yml`：GitHub Actions 自动拉取 `openwrt/openwrt` 主线 + `jerrykuku/luci-theme-argon` 编译
-  * `dts/en7526f_youhua_pt952g.dts`：PT952G 专属设备树
-  * `device_snippet.mk` & `openwrt.config`：机型打包规则与内核/软件包配置
-  * `files/etc/config/dhcp` & `files/etc/uci-defaults/99-pt952g-init`：开机网络、时区、中文、Argon 与 LED 初始化
+> ⚠️ **仓库里的 `dts/en7526f_youhua_pt952g.dts`、`patches/econet-eth/*`、`patches/kernel/916-*`、`device_snippet.mk`、`openwrt.config` 是早期把机器误判成 EN7526FU + TcBoot 时的产物，对这台机器完全无效**，仅作历史保留。旧版说明已归档到 [`docs/legacy-en7526fu-bringup.md`](docs/legacy-en7526fu-bringup.md)。
+> 真正在用的目标文件在 [`rtl960x/`](rtl960x/)（`realtek/rtl960x` 子目标）。
 
 ---
 
-## 4. 256MB SPI-NAND 分区布局（OpenWrt）
+## 2. 当前运行状态
 
-```text
-0x00000000 - 0x00040000 (256 KB)   [只读] bootloader        (TcBoot)
-0x00040000 - 0x00080000 (256 KB)   [只读] romfile           (原厂配置)
-0x00080000 - 0x00480000 (4 MB)     tclinux_kernel           (OpenWrt 内核)
-0x00480000 - 0x01480000 (16 MB)    tclinux_rootfs  (rootA)  ┐
-0x01480000 - 0x01880000 (4 MB)     tclinux_alt_kernel       │ virtual_flash 拼接为
-0x01880000 - 0x02880000 (16 MB)    tclinux_alt_rootfs(rootB)│ ubi (~209 MB, overlay 173.5M)
-0x02880000 - 0x0d980000 (177 MB)   common_rootfs   (root2)  ┘
-0x0de40000 - 0x0e000000 (1.75 MB)  [只读] reservearea       (校准/MAC/SN)
-0x0e000000 - 0x10000000 (32 MB)    [底层] BMT/BBT 坏块池     (163 块)
+| 项 | 现状 |
+|---|---|
+| 启动链 | U-Boot → NAND 银行 B 的 `k1`(`0x2b80000`) → `mtd7 rootfs` squashfs |
+| 内核 | `Linux PT952G 6.18.67`（OpenWrt，`realtek/rtl960x`，本地补丁） |
+| overlay | **ext4**，19.2 MB，实测 `/dev/mtdblock8 on /overlay type ext4`（jffs2 在这颗 SPI-NAND 上必 `-77`） |
+| 管理 | LuCI `http://192.168.1.1`，`root` / `pt952g123` |
+| 网口映射 | 面板「1-千兆」= `lan1`，「2-百兆」= `lan2`，「3-百兆」= `lan3`，「4-百兆」= `lan4` = **WAN**（`switch.2` / VLAN 2 / DHCP 客户端） |
+| LAN 形态 | **没有 `br-lan`**：LAN 是 DSA 端口组 `switch.1`，`192.168.1.1/24` 直接配在上面 |
+| 复位键 | 已驱动（GPIO 549 = gpio1 line 5，低有效）：短按重启、长按 ≥5s 恢复出厂 |
+| 串口 | `COM16`，115200 8N1，**DtrEnable=false / RtsEnable=false** |
+| 冷启动 | **必须断电冷启动**；OpenWrt 里 `reboot -f` 会导致热复位后 SPL 卡死、串口无输出 |
+
+---
+
+## 3. 分区表（实测 `/proc/mtd`）
+
+| mtd | 名称 | 偏移 / 大小 | 说明 |
+|---|---|---|---|
+| 0 | boot | `0x0` / `0xc0000` | U-Boot，只读 |
+| 1,2 | u-boot-env, u-boot-env2 | `0x80000` 起，各 `0x20000` | 环境变量 |
+| 3 | config | `0x100000` / `0xb00000` | 原厂配置 |
+| 4 | k0 | `0xc00000` / `0x800000` | **原厂内核，从未写入，回退用** |
+| 5 | r0 | `0x1400000` / `0x1780000` | **原厂 rootfs，从未写入** |
+| 6 | k1 | `0x2b80000` / `0x800000` | **OpenWrt 内核** |
+| 7 | rootfs | `0x3380000` / `0x1780000` | **OpenWrt squashfs** |
+| 8 | rootfs_data | squashfs 尾对齐后自动切分 | **ext4 overlay** |
+| 9 | osgi | `0x4b00000` / `0x3000000` | 原厂只读 |
+| 10 | app | `0x7b00000` / `0x8000000` | 原厂只读 |
+
+U-Boot 侧变量：`fl_kernel2=0x2b80000`、`fl_rootfs2=0x3380000`，默认可从 B 银行启动。
+
+> **注意**：`rootfs_data` 起始偏移 = rootfs 起址 + 对齐后的 squashfs 长度，**每次重刷 rootfs 都会改变**，overlay 的 ext4 镜像必须按新偏移重新生成并写入。
+
+---
+
+## 4. 编译
+
+WSL2 `Ubuntu-D`，源码树 `/srv/openwrt`，必须 root：
+
+```powershell
+wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/run8.sh    # 打 USB 补丁 + 后台编译
+wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh   # 从 sysupgrade.bin 取 uImage + md5/crc32
 ```
 
----
-
-## 5. 关键机制与踩坑备忘
-
-### 5.1 以后如何升级固件（无需 TTL）
-1. 修改 `e:\work\pt952g-openwrt\` 中的配置并 `git push` 到 GitHub（或用 `gh workflow run` 触发）。
-2. 编译完成后下载产物中的 **`*-squashfs-sysupgrade.bin`**。
-3. 打开 OpenWrt 网页后台：**系统 -> 备份/升级 -> 刷写新的固件**，上传 `sysupgrade.bin` 即可完成升级并保留配置。
-
-### 5.2 救砖 / 刷回原厂系统（需 TTL）
-* **进 `TcBoot` 注意事项**：
-  * 通电 3 秒内按任意键中断，提示 `UserName:` / `Password:` 时输入 **`telecomadmin`** / **`nE7jA%5m`**。
-  * **串口脚本必须只发 `\r`，不能发 `\r\n`**（否则残留的 `\n` 会被当成密码第一位导致登录失败）。
-  * 进 `bldr>` 后可用 `ipaddr 192.168.222.250` 临时设定 TFTP 地址；所有十六进制地址参数**不要带 `0x` 前缀**（如 `jump 80020000`）。
-* **`2RDH` 头部长度与 CRC32 修正（如果用 `TcBoot` TFTP 刷 `.trx`）**：
-  * OpenWrt 默认 `tclinux-trx` 只在偏移 `0x08..0x0f` 写入了前 4MB 内核的长度和校验，导致 `TcBoot` TFTP 报 `Check data fail`。
-  * 修正公式（大端序写入偏移 `8` 处）：
-    ```python
-    dlen = len(data)
-    crc = (~zlib.crc32(data[0x100:dlen])) & 0xffffffff
-    struct.pack_into('>II', data, 8, dlen, crc)
-    ```
-  * 若要恢复联通原厂系统：在 `bldr>` 通过 TFTP 将备份的 `mtd4_tclinux.bin` 重命名为 `tclinux.bin` 上传刷回即可。
-
-### 5.3 原厂系统历史凭证（仅原厂固件有效，备查）
-* 恢复出厂（未插光纤）联通超管：`cuadmin` / `cuadmin`
-* 原厂 Telnet：`yhtcAdmin` / `Cuc@YHfw`（`http://192.168.1.1/cgi-bin/telnet.asp` 开启）
-* 原厂串口登录：`admin` / `1234`；原厂 FTP (`bftpd`)：`admin` / `1234`
-
-### 5.4 架构与软件选型约束
-* **CPU 温度**：`EN7526FU` 无开源温度传感器驱动，建议在主控和 `MT7603E` 芯片上各贴一小块带导热背胶的铝散热片。
-* **4 口交换机与 WAN 口**：`cjdelisle/econet_eth` 上游目前尚未实现 MT7530 DSA 分口驱动，当前 4 个黄口共用 `eth0` 作普通交换机；若需独立 WAN 口，可插 **USB 网卡**、使用 **VLAN 单臂路由**，或等待上游 DSA 补丁合入后重新编译 `sysupgrade.bin` 升级。
-* **Docker / `dae`**：32 位大端 MIPS 不适合跑 Docker 与 `dae`（受限于 32 位 eBPF JIT/BTF 支持及 `TcBoot` 约 7.5MB 内核解压上限）。
-* **推荐服务**：
-  * **网络唤醒**：内置 `luci-app-wol` (`etherwake`)，开箱即用。
-  * **内网穿透**：内置 `zerotier` + `WireGuard`（`kmod-tun` 已就绪）。
-  * **透明代理**：推荐 `sing-box`（`linux-mips` softfloat 版）+ `nftables TProxy`（`kmod-nft-tproxy`、`kmod-nft-socket` 已内置）。
-  * **广告过滤**：`AdGuardHome` 可运行但建议只留精简规则集、关闭冗余日志以控制内存占用。
+- 编译日志 `/srv/build8.log`
+- 产物 `bin/targets/realtek/rtl960x/openwrt-realtek-rtl960x-yhtc_pt952g-squashfs-sysupgrade.bin`（tar 包，内含 `kernel` 与 `root`）
+- 内核树 `build_dir/target-mips_24kc_musl/linux-realtek_rtl960x/linux-6.18.67/`
 
 ---
 
-## 6. 后续可继续的事项清单
-- [ ] 配置 **ZeroTier** 虚拟局域网 / **WireGuard** 回家隧道
-- [ ] 配置 **WOL 网络唤醒**（网页一键唤醒局域网电脑）
-- [ ] 部署 **sing-box**（TProxy 透明代理）或轻量 **AdGuardHome**
-- [ ] 面板 LED 精细调节（如关闭光信号红灯、把电源/网络灯绑定到流量活动）
-- [ ] 跟进上游 `econet` 的 **MT7530 DSA 分口补丁**，合入后云端重编 `sysupgrade.bin` 网页升级
+## 5. 刷写：三条路，现在只有一条能用
+
+| 方式 | 状态 | 说明 |
+|---|---|---|
+| **串口 YMODEM**（`_deploy/flash2.ps1`） | ✅ **当前唯一可靠** | 抢 U-Boot 提示符 → `loady 0x83000000` → 11 KB/s 上传 3.8 MB（约 5.5 分钟）→ `crc32` → `spi_nand erase/write` → 回读再校验。全程约 10 分钟 |
+| U-Boot `tftpboot` | ❌ 不可用 | U-Boot 阶段**不初始化交换机芯片**，LAN 口没有链路，包发不出去（`Loading: *T T T`） |
+| 网页 `sysupgrade` | ⏸ 等以太网修好 | 7.4 MB 十几秒，是后续迭代的正确通道；依赖 LAN 数据面 |
+
+---
+
+## 6. USB 攻关现状（核心任务）
+
+目标：USB 口可用 → 插 USB 5G 上网棒（RNDIS/NCM）→ 其余 LAN 口做下游。
+
+### 已完成
+- **原厂取证**：U-Boot `loady` 灌静态 MIPS 大端 `regdump`，用 `init=/bin/sh` 启动**原厂内核**拿免密 root，dump 出 `0x18000000~0x180007ff` 全文（`_deploy/dump_sys.txt`）
+  - 原厂 `0x18000600`（IP_EN / `BSP_IP_SEL`）= **`0x44003887`**
+  - 原厂日志证明 USB 硬件与 PHY 物理正常（枚举出 `usb-storage / SZXF MMC Storage`）
+- **拿到厂商源码**：`jameywine/GPL-for-GP3000` 的 `arch/mips/rtl9607c/usb.c` + `bspchip.h`
+  - 完整 UTMI PHY 上电协议、**36 条 `u2phy_data` 参数表**、初始化顺序、`USB3_CAP_MASK` 处理
+- **内核侧实现**（补丁在 `drivers/clk/realtek/clk-rtl83xx.c` 末尾，脚本 `_deploy/applypatch8.py`）
+  - 门控：`IP_SEL=0x44003887`、`NEW_BSP_IP_SEL=0x23000030`（`[31:29]=1` 把 USB2 口路由给 EHCI）
+  - PHY 回放在 postcore + 2.5s 的 delayed work 里执行（更早访问会把总线读死）
+  - `ehci/ohci_platform_probe` 先 `rtl960x_usb_phy_wait()` 等 completion，再复位控制器
+  - 保留 `/proc/usbpoke`：`r A [N]` / `w A V` / `m A MASK V` / `p`
+
+### 未通过
+- `ehci-platform 18021200.usb: can't setup: -145`（HCRESET 等不到完成）
+- `ohci-platform 18020200.usb: init err (c8300000 0000)` / `startup error -79`
+
+### 关键寄存器（对照金标准）
+
+```
+0x18000600 IP_SEL      = 0x44003887   ← 与原厂一致
+0x1800063c NEW_IP_SEL  = 0x23000030   ← 写后读回 0x22000030（bit24 只读）
+0x18000500             = 0x6000e100   ← 与原厂一致
+0x18000504             = 0x409f0000   ← 原厂 0x41004000（差异，未处理）
+0x18000508             = 0x18000000   ← 原厂 0（bit27/28 = USB3_CAP_MASK，需清）
+0x18140300 port2 ext   = f002cc11 / 00000000 / 00010000 / 00000000 / 306a306a
+EHCI 0x21200           = 01000010  CAPLENGTH=0x10 HCIVERSION=0x0100
+EHCI 0x21204           = 00001111  1 port
+EHCI 0x21210 USBCMD    = 00080b00
+EHCI 0x21214 USBSTS    = 00001000  HCHalted
+```
+
+### 死路清单（**勿重试**）
+1. 读 `0x18020000` / `0x18140314+` / `0x18140200` → **整机锁死**，只能断电
+2. postcore 或 probe 阶段（~0.7s）访问 PHY 寄存器 → 挂死；**~2.5s 之后**才可访问
+3. U-Boot `md 0x1800xxxx` / `0xb80xxxxx` → 读到 DRAM 别名垃圾
+4. U-Boot **没有 `ping`**；`tftpboot` 因交换机未初始化而不可用
+5. OpenWrt 里 `reboot -f` → SPL 卡死，必须拔电冷启动
+6. `CONFIG_DEVMEM=y` 被 generic 配置覆盖，`/dev/mem` 不可用（用 `/proc/usbpoke`）
+7. 串口 shell 里直接回放 UTMI 表（大端/小端两版）均无效
+8. 本机账户 `DESKTOP-19OFO0L\Danny` **不是管理员**，`New-NetIPAddress` / `New-NetFirewallRule` 一律拒绝
+
+---
+
+## 7. 已知问题
+
+### 7.1 以太网数据面不通（阻塞项）
+- `lan1` 内核报 `Link is Up - 1Gbps`，PC 侧网卡也是 `Up 1Gbps`
+- 但：设备 `lan1..lan4` 的 `rx_packets` **全为 0**，`switch.1` `rx=0 / tx=21`；PC 网卡收包计数在设备发包时**完全不动**
+- 双向 ARP 都不通（设备 `ip neigh` → `probes 6 FAILED`；PC → `Unreachable`）
+- 给 `switch.1` 加 `169.254.64.1/16` 与 PC 的 APIPA 同网段也无用 → **不是 IP 层问题**
+- 待查：DSA 的 CPU 口 tagging、bridge vlan 成员、交换机端口隔离
+- 影响：DHCP、LuCI 网页刷机、下游 LAN 全部依赖这条链路
+
+### 7.2 其他
+- WAN 口只有百兆（lan4）；要千兆上行需把 lan1/lan4 角色对调
+- GPON 光口、VoIP、运营商 OMCI 管理：无驱动，放弃
+- LED 挂在交换机 LED 引擎上（闭源 SDK），主线无实现
+
+---
+
+## 8. 文档索引
+
+| 文件 | 内容 |
+|---|---|
+| [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) | **工程进度归档**：已完成 / 未完成 / 死路 / 待办 / 操作手册 |
+| [`docs/pt952g-openwrt-install.md`](docs/pt952g-openwrt-install.md) | 安装现状与维护手册：分区、ext4 overlay 机制、重刷与救砖、寄存器探测 |
+| [`docs/pt952g-usb5g-plan.md`](docs/pt952g-usb5g-plan.md) | USB 5G 上网方案（阶段 0~3 执行情况） |
+| [`docs/pt952g-openwrt-feasibility.md`](docs/pt952g-openwrt-feasibility.md) | 2026-12-13 的可行性评估快照 + 后续勘误 |
+| [`docs/legacy-en7526fu-bringup.md`](docs/legacy-en7526fu-bringup.md) | **历史文档，勿参考**：早期误判为 EN7526FU + TcBoot 时的刷机说明 |
+| [`rtl960x/`](rtl960x/) | 真正在用的目标文件：DTS、`device.mk`、`config.seed` |
+
+---
+
+## 9. 待办
+
+- [ ] **USB**：验证 `HCRESET` 是否通过（PHY nibble 寻址已修正，`0x508` 的 USB3_CAP 位已清）；不通过则试 `0x504 = 0x41004000`
+- [ ] **USB**：通了之后插 5G 上网棒，验证 `usb0` 与 `kmod-usb-net-rndis/ncm`
+- [ ] **以太网**：修 LAN 数据面（DSA CPU 口 / VLAN），修好即可改用网页 `sysupgrade` 迭代
+- [ ] 5G 上网棒接入（WAN）+ 下游 LAN NAT
+- [ ] 维护手册补 USB 章节，更新 `docs/pt952g-usb5g-plan.md` 的实测结论
+
+---
+
+## 10. 回退原厂
+
+原厂双银行完好（k0/r0 从未写入），完整备份在 `_backup/pt952g-stock-20261213/`（mtd0..mtd13 + md5 清单）。
+
+- 方式一（U-Boot）：`setenv sw_commit 0` + `saveenv` + `reset`
+- 方式二：回写备份的 `mtd1.bin` / `mtd2.bin`（u-boot-env）后断电重启
