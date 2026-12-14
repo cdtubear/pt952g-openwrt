@@ -11,7 +11,7 @@
 > **第 29 版（已实机，当前设备上跑的就是它）**
 > - 内核 `3798249 B / crc32 90e89742`，rootfs `3670020 B / crc32 0197fe86`，双镜像都写入并回读校验一致。
 > - **USB 主机栈彻底可用**：`/lib/modules/6.18.67/` 下 50 个 `.ko`；`option / cdc_ether / cdc_ncm / rndis_host / cdc_acm / cdc_wdm / usbserial_generic` 全部注册成功，`mii` 已加载。
-> - **4G 棒已能被识别**：`19d2:0581 SZXF Mobile Boardband` → `rndis_host` 注册出 `eth1`（MAC `34:4b:50:00:00:00`），但**每 3~12 秒自复位一次**，详见进度文档第九节。
+> - **4G 棒已能稳定工作**（第 30 版修好）：`19d2:0581 SZXF Mobile Boardband` → `rndis_host` 注册出 `eth1`。此前的"每 3~12 秒自复位"根因是**棒子要求枚举后约 3 秒内被 host `open()`**，否则它自己的固件复位；用 netifd 持一个 `proto dhcp` 的 `eth1` 接口即稳定，已固化进 `etc/uci-defaults/97-pt952g-wwan` + `etc/hotplug.d/usb/10-wwan`。实测可从棒子拿到 `192.168.10.100/24`（网关 `192.168.10.1` 通），公网不通是因为该棒子自身没有数据服务。详见第九、9.1 节。
 > - **LAN 数据面仍然不通**：链路层 100M/Full 正常，但交换机端口**双向零帧**，已排除插错口/VLAN/帧长/MAC 能力/STP/dnsmasq，详见第十节。
 > - 刷机方式升级为 `_deploy/flash3.ps1` 一次串口会话顺序烧**内核 + rootfs**（旧流程只烧内核，这是此前"加了 kmod 却不生效"的总根因）。
 

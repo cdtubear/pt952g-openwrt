@@ -710,3 +710,29 @@ rndis_host 1-1:1.0 eth1: unregister ...
 - 串口实测 **11.0 KB/s**：内核 3.7 MB ≈ 5.6 分钟，rootfs 3.67 MB ≈ 5.5 分钟，加擦写校验全程约 **35 分钟**一次。
 - **后台 Bash 任务会被"用户新消息"直接中断**（`ymodem29` 就在 `spi_nand write` 阶段被中断，k1 被擦到一半）。改用独立进程即可：`Start-Process -FilePath pwsh -ArgumentList ... -WindowStyle Hidden -PassThru`，PID 28160 全程存活。
 - `shcmd.ps1 -PerCmd` 单位是**毫秒**；`wsl bash -c "...$K/..."` 里的 `$` 会被 PowerShell 吃掉，需要写成 .sh 文件执行。
+
+### 9.1 已解决（2026-12-15 03:00）：棒子要的是「枚举后 3 秒内被 open」
+
+- **带电 HUB 复测**：拓扑变成 `1-1.2`（棒子）+ `1-1.4.1`（U 盘）挂在同一个 HUB 下，棒子**依旧 12 秒一次循环** → **供电这条排除**。
+- **关键实验**：后台跑 `while true; do ifconfig eth1 up; sleep 1; done`，45 秒后 dmesg **停在最后一次 `register` 上不再掉线**，`ifconfig eth1` 变成 `UP BROADCAST RUNNING`，`RX packets 19`（棒子确实在发帧）。
+- **结论**：这类 RNDIS 上网棒必须在枚举后约 3 秒内被 host `open()`（即发出 RNDIS INIT），否则它自己的固件看门狗会把设备复位 —— 表现就是"没有错误码的 USB disconnect"。
+- **永久方案（已进镜像）**：
+  - `etc/uci-defaults/97-pt952g-wwan`：建 `wwan` 接口（`proto dhcp` / `device eth1` / `metric 5`），并加入 `firewall.@zone[1]`（wan 区）；
+  - `etc/hotplug.d/usb/10-wwan`：USB 设备插入后 1 秒把 `eth*` 拉起来兜底。
+  - 让 netifd 持住这个 dhcp 接口即可稳定（实测 `ifstatus wwan` → `up: true`，之后 dmesg 再无掉线）。
+- **联网实测**：`udhcpc` 从棒子拿到 `192.168.10.100/24`，网关 `192.168.10.1`（RTT 0.9ms，通），但公网 8.8.8.8 / 域名都不通 —— **棒子自身没有数据服务**（用户确认"棒子本身没网"）。所以"USB WAN 能不能上网"这一环，等有一根能上网的棒子/卡即可验证，链路上已经没有未知项。
+- **第 30 版镜像**：内核 `3 798 249 B / crc32 90e89742`（未变），rootfs `3 670 020 B / crc32 ea2fd8e0`（含上述两个脚本）。
+
+### 12. 刷机通道：为什么还不能走网页/SSH，以及怎么提速
+
+结论先说：**网页 `sysupgrade` 和 SSH 刷机都依赖以太网，而 LAN 数据面双向零帧（第十节），设备收不到包，所以这两条现在都不可用**；U-Boot 里的 TFTP 也不行（U-Boot 不初始化交换机，网口没有链路）。
+
+现实的三条路：
+
+| 路径 | 现状 | 代价 |
+|---|---|---|
+| 串口 YMODEM @115200 | 可用 | 双镜像约 35 分钟 |
+| 串口 YMODEM @921600（新） | 可用，见下 | 约 2~3 分钟 |
+| USB 网卡做带外管理（未做） | 需在镜像里加 `r8152` / `asix` / `smsc95xx` 驱动 | 一次性，之后网页/SSH 都是秒级 |
+
+**串口提速做法**：U-Boot 支持 `baudrate` 环境变量，`setenv baudrate 921600` 后控制台立刻切档（不 `saveenv`，下次上电仍是 115200）。新增 `_deploy/flash4.ps1`：烧写前先切档并回读提示符确认，失败自动退回 115200，其余流程与 `flash3.ps1` 完全一致。
