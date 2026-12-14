@@ -758,3 +758,28 @@ rootfs 3 670 020 B（`ea2fd8e0`）一次完整烧写的分段实测：
 - 预计单次 rootfs 烧写从 18 分 40 秒降到 **约 13 分钟**。
 
 **更值得记住的一条**：纯配置/脚本改动**根本不需要刷固件**。把脚本写进 overlay（`/etc/...`，掉电不丢），走串口几 KB 只要几秒 —— 本轮的 `97-pt952g-wwan`、`10-wwan` 就是这么先在设备上验证成功的，确认有效才回填镜像。日常迭代按这个来，只有内核/大改才付 13 分钟的代价。
+
+---
+
+## 13. 原厂固件对照实验：LAN 硬件是好的（2026-12-15 03:5x）
+
+第 29 版留下的最后一个悬念"LAN 到底是硬坏还是驱动错"，本轮终于做成对照实验并被**一票定性**。
+
+做法：U-Boot 里 `setenv bootargs_base "console=ttyS0,115200 init=/bin/sh"` + `run b0` 起原厂 bank A（原厂内核 `Linux 3.18.24 [luna SDK V3.1.0]`，Youhua Smart Home Gateway Software），拿到 `#` shell 后在 shell 里 `exec /sbin/init` 让原厂用户态完整启动。
+
+结果：
+
+- 原厂固件启动日志出现 `IPv4+IPv6 both bridge`、`total 1 vlan values` 等 LAN 建桥动作，最终到 `login:`；
+- **电脑侧（Realtek USB GbE，DHCP 已启用）自动拿到 `192.168.1.2/24`，默认网关 `192.168.1.1`** —— 这个租约只可能来自原厂固件的 DHCP 服务，说明 DISCOVER/OFFER/REQUEST/ACK 四个包**双向都过了线**；
+- **ARP 也解出来了**：`192.168.1.1 → 34-E7-1C-83-63-8C`（本机 MAC），二层双向正常。
+
+结论：
+
+1. **交换机的 PHY、变压器、RJ45、端口 MAC 全部正常**，不存在"硬件坏了"这条分支；
+2. 问题 100% 在**我们这套 OpenWrt DSA 驱动/板级初始化**里；
+3. 因此下一步不需要再怀疑硬件，可以放心在驱动侧做对照排查（候选方向：端口映射是否与丝印一致、CPU tag 的 insert/aware 配置、端口 MAC 使能与 MII/RGMII mux、L2 表 `hit_bit` 导致的 `-ENOSPC`）。
+
+补充记录：
+
+- 原厂固件下 ICMP/TCP 80/23 不通（`Request timed out`、端口 closed），但 DHCP + ARP 已足以证明数据面正常，ICMP 很可能被原厂防火墙挡掉；
+- 原厂 root 口令不在 rootfs 里（`/etc/passwd` 是 `-> /var/passwd`，运行时由 `monitord` 按 `config` 分区配置生成），从备份里翻不到明文，因此**没能在原厂固件里直接 dump 交换机寄存器**；若要抄原厂寄存器值，需要从 `config` 分区（`mtd3.bin`）里找账号配置，或改走"原厂内核 + 自己的读寄存器手段"这条路。
