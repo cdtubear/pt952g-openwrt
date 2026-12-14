@@ -1,6 +1,6 @@
 # PT952G USB 打通工程 · 进度归档
 
-> 更新时间：2026-12-14 21:00
+> 更新时间：2026-12-15 00:45（第 15 版已烧入，等待启动验证；中断号根因见 **第十节**）
 > 设备：友华 PT952G，板号 `PT936G REV1.0`，RTL9607C subtype 08 rev A（4 核 MIPS 大端，SPI-NAND 256MB）
 > 文档位置：本文件与同目录文档均已纳入 `pt952g-openwrt` 仓库 `docs/` 目录
 > 目标：**USB 口可用**，插 USB 5G 上网棒（RNDIS/NCM）上网，其余 LAN 口做下游
@@ -18,11 +18,13 @@
 | USB 门控解锁 | ✅ 完成 | IP_SEL / NEW_BSP_IP_SEL 已按原厂值写入 |
 | USB 控制器被内核认到 | ✅ 完成 | EHCI/OHCI 均 probe 进来、bus 注册成功 |
 | PHY 参数回放 | ✅ 跑通 | 36 条参数执行完毕并打点 |
-| **EHCI 复位握手** | ✅ 通过（第 11 版） | 根因是**寄存器字节序**，不是 PHY。启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci-platform` 直接 `USB 2.0 started, EHCI 1.00`，`hub 1-0:1.0: 1 port detected` |
-| **OHCI 初始化** | ✅ 通过（第 11 版） | `ohci-platform ... new USB bus registered, assigned bus number 2`，同样 `1 port detected` |
-| 5G 上网棒联网 | ⏳ 下一步 | 控制器已可用，待插棒验证 RNDIS/NCM |
-| **SWAP_IO_SPACE 副作用** | 🔧 第 12 版修复待验 | 交换机 / GMAC 的 regmap 被连带翻转，改为 `REGMAP_ENDIAN_BIG` 抵消 |
-| **以太网数据面** | ❌ 新发现问题 | 链路 Up 1Gbps，但四个 LAN 口收包计数全 0 |
+| EHCI / OHCI 复位握手 | ✅ 完成（第 11 版） | 根因是**寄存器字节序**：`CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci-platform` 直接起来，两个 hub 各 `1 port detected` |
+| SWAP_IO_SPACE 副作用修复 | ✅ 完成（第 12 / 13 版） | GMAC/交换机/SPI-NAND/ECC 统一改 `REGMAP_ENDIAN_BIG`，系统可正常启动到 `procd`、overlay 为 ext4 |
+| USB 网络/串口驱动 | 🔧 第 16 版重做 | 第 14 版只写了 `DEVICE_PACKAGES`，没在 `.config` 选包 → 模块没编进 rootfs；第 16 版改为 `CONFIG_PACKAGE_kmod-usb-net` 等 11 个包直接选中 |
+| **USB 中断路由** | ✅ 已验证（第 15 版） | DTS 中断号 41 → **17**；实机 `MIPS GIC 24` 中断计数 23，描述符读取 14s → 170ms，`-71` 消失 |
+| 硬件本身可用性 | ✅ 已证实 | 原厂固件下同一个口、同一主控把 62.9GB U 盘认成 `sda`，证明 VBUS/PHY/DMA 无问题 |
+| **U 盘 / 4G 棒联调** | ⏳ 待第 16 版 | 中断已通、枚举已正常；差 usb-storage / usb-net 驱动进镜像后验证 `sda` 与 netdev |
+| WiFi / LED / GPON / VoIP | ❌ 已判定不可做 | 板上无 radio（WiFi）、LED 归交换机闭源引擎、GPON 需 OMCI、VoIP 需厂商 DSP 固件 |
 
 ---
 
@@ -200,24 +202,28 @@ ohci-platform 18020200.usb: init err (c8300000 0000) → startup error -79
 
 ## 五、待办清单
 
-### 已完成（第 11 / 12 版）
+### 已完成（第 11 ~ 15 版）
 
 - [x] 控制器复位打通：`CONFIG_SWAP_IO_SPACE=y` → `USB 2.0 started, EHCI 1.00`
-- [x] 副作用修复：GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` → LAN 恢复，`ping 192.168.1.1` 0 ms
-- [x] 改动固化：`patches-6.18/827`、`828` + `files-6.18` 覆盖层（驱动与 PHY 回放）
-- [x] 文档同步：README、本文、`pt952g-build-env.md`
+- [x] 副作用修复：GMAC / 交换机 / SPI-NAND / ECC regmap 加 `REGMAP_ENDIAN_BIG` → 系统可正常启动
+- [x] 改动固化：`patches-6.18/827`、`828`、`830` + `files-6.18` 覆盖层（驱动与 PHY 回放）
+- [x] 第 14 版：`DEVICE_PACKAGES` 补齐 USB 网络/串口/存储驱动
+- [x] 第 15 版：DTS 的 USB 中断号 41 → **17**（真机实测推导，见第十节）
+- [x] 文档同步：README、本文、`pt952g-build-env.md`、`pt952g-usb5g-plan.md`
 
-### 立即（下一步）
+### 立即（第 15 版验证）
 
-- [ ] 插 USB 5G 上网棒，看 `dmesg | grep -iE 'usb 1-1|rndis|cdc_ether|ncm'`
-- [ ] 若枚举成功：确认 `usb0` 出现、配 `wan` 口、LAN 做下游 NAT
-- [ ] 若只看到 `usb 1-1: new high-speed USB device` 但无 netdev：装 `kmod-usb-net-rndis` / `kmod-usb-net-cdc-ncm` / `kmod-usb-net-cdc-ether`
+- [ ] 启动后确认 `cat /proc/interrupts | grep -i ehci` 计数不再是 0
+- [ ] 热插 U 盘：应出现 `usb 2-1: new high-speed USB device` + `sd 0:0:0:0` + `/dev/sda`
+- [ ] 插 4G 棒：`set_config` 不再 `-71`，应出 `rndis_host`/`cdc_ether` 的 netdev
+- [ ] 出 netdev 后：配 WAN（DHCP 或 `qmi`/`AT` 拨号）、LAN 做下游 NAT，实机验证上网
 
 ### 之后
 
 - [ ] 改成**网页刷机**迭代：LuCI → 系统 → 备份/刷写固件 → `sysupgrade.bin`（7.4MB，十几秒），串口只用于救砖
 - [ ] 维护手册 `pt952g-openwrt-install.md` 补 USB 章节
 - [ ] 把内联在 `ehci/ohci-platform.c` 里的 PHY 回放整理成独立 `phy` 驱动（便于上游化）
+- [ ] 向上游 PR #25705 回帖：RTL9607C 的 2 号主控（`0x18021200`）中断是 `GIC_SHARED 17`，不是沿用 1 号的 51
 
 ---
 
@@ -515,3 +521,120 @@ PC 侧 `ping 192.168.1.1` 0 ms 通，LAN 数据面正常。
 
 ### 备份（**勿动**）
 - `_backup/pt952g-stock-20261213/` —— 原厂 mtd0..mtd13、stock-boot-console.bin、README、md5 清单
+
+---
+
+## 十、根因定位：USB 中断号写错 24 条线（第 15 版，2026-12-15）
+
+### 1. 现象与排除过程
+
+第 13 版的状态是"4G 棒能枚举、描述符能读到，但 `set_config` 稳定 `-71`；换两个 U 盘则连 `new high-speed USB device` 都不打印"。为区分"host 侧问题"和"设备侧问题"，做了两组对照：
+
+- **换设备对照**：换过两个 U 盘，行为一致 → 不是某一支棒子的问题。
+- **同一硬件跑原厂固件**：U-Boot 里 `setenv bootargs_base "console=ttyS0,115200 init=/bin/sh"` + `run b0` 起原厂系统，插着的 U 盘当场被认成盘：
+
+```
+usb 1-1: new high-speed USB device number 2 using rtl86xx-ehci
+usb-storage 1-1:1.0: USB Mass Storage device detected
+scsi 0:0:0:0: Direct-Access  Move  Speed SD 3.1
+sd 0:0:0:0: [sda] 122880000 512-byte logical blocks: (62.9 GB/58.5 GiB)
+ sda: sda1
+```
+
+同一个口（`0x18021200` 主控）、同一支 U 盘 → **VBUS、PHY 调参、DMA coherency 全部排除**，问题只可能在我们的 host 侧软件配置。
+
+### 2. 决定性证据：中断一次都没进来
+
+设备侧（我们的 OpenWrt）读寄存器与中断表：
+
+| 项 | 值 | 含义 |
+|---|---|---|
+| `USBSTS`（`0x18021214`） | `0x0000000c` | `PCD`+`FLR` 已置位，USB IP **正在拉中断** |
+| `USBINTR`（`0x18021218`） | `0x00000037` | `PCE` 等中断**已使能** |
+| `USBCMD`（`0x18021210`） | `0x00010005` | 控制器运行中 |
+| `/proc/interrupts` | `28: 0 0 0 0 MIPS GIC 48 ohci_hcd:usb1, ehci_hcd:usb2` | **四个 CPU 计数全 0** |
+
+控制器在拉中断、CPU 一个都没收到 → 中断号接错了。这也解释了全部症状：
+
+- 开机前就插好的设备能被认到（初始端口扫描不依赖中断）；
+- 之后的热插拔永远发现不了（端口变化中断进不来）；
+- 传输靠 EHCI 的"丢中断兜底"机制每 200ms 轮询，于是描述符读取慢 14 秒、`SET_CONFIGURATION` 这种无数据阶段的控制传输容易被打断成 `-71`（EPROTO）。
+
+### 3. 中断号是怎么算错的
+
+DTS 里原本写的是 `GIC_SHARED 41`，依据是原厂日志 `rtl86xx-ehci.1: irq 33` + "厂商编号比 GIC 共享基址偏移 +8" 的猜测。实际两处都错：
+
+1. **偏移不是 +8**：原厂 `irq` 是虚拟号，与真实 hwirq 的差值是 **+9**（三个设备交叉验证）；
+2. **DT 的 `GIC_SHARED` 编号本身还要减 7**（该 binding 从共享线 0 开始数，驱动内部再加 7 条 local 线）。
+
+原厂 `/proc/interrupts`（`init=/bin/sh` 下 `mount -t proc proc /proc` 后读取）：
+
+```
+ 16: 6501 0  MIPS GIC  EXT_TIMER
+ 17: 0 6487  MIPS GIC  EXT_TIMER
+ 31: 0 0     MIPS GIC  apl_sw
+ 33: 87 0    MIPS GIC  ehci_hcd:usb1, ohci_hcd:usb2   ← USB
+ 37/38:      MIPS GIC  apl_gpio / apl_gpio2
+ 39: 154 0   MIPS GIC  serial                        ← 串口
+ 61: 0 0     MIPS GIC  aipc_irq
+ 76/77:      MIPS GIC  IPI_resched
+```
+
+对照我们内核的 hwirq：
+
+| 设备 | 原厂虚拟号 | 我们的 hwirq | 差值 |
+|---|---|---|---|
+| 串口 | 39 | 30 | 9 |
+| eth0 | 52 | 43 | 9 |
+| IPI_resched | 76 / 77 | 67 / 68 | 9 |
+| **USB（ehci+ohci 共用）** | **33** | **24**（= 33 − 9） | 9 |
+
+于是 `GIC_SHARED = 24 − 7 = 17`。旁证：早前读 `GIC_SHARED_PEND`（bank0）时置位的正是**第 24 位**，与推导一致。
+
+### 4. 改动
+
+`rtl960x/rtl9603_yhtc_pt952g.dts` 两个 usb 节点（`_deploy/fixirq.py` 同步到 `/srv/openwrt` 构建树）：
+
+```dts
+usb_ohci: usb@18020200 { interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>; ... };
+usb_ehci: usb@18021200 { interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>; ... };
+```
+
+第 14 / 15 版产物基线：
+
+| 版本 | 内容 | uImage 大小 | crc32 |
+|---|---|---|---|
+| 第 13 版 | SPI-NAND/ECC 修复 | 3 796 736 | `11c9fb28` |
+| 第 14 版 | + USB net/serial/storage 模块（`DEVICE_PACKAGES`） | 3 796 736 | 未单独记录（内核未变，只多编了 kmod） |
+| 第 15 版 | + USB 中断号 41 → 17 | 3 796 736 | `67b285f1` |
+
+> 说明：内核 `vmlinux` 没变，只有末尾内嵌的 DTB 变了，所以 uImage 总大小不变、crc 变化；已用 `dtc` 反编译确认内嵌 DTB 里 `interrupts = <0x00 0x11 0x04>`（= 17）。
+
+### 5. 第 15 版实测：中断确实通了（2026-12-15 01:00）
+
+烧入后（写入端 CRC 回读 `67b285f1` 与源一致）：
+
+```
+28:  23  0  0  0  MIPS GIC  24  ohci_hcd:usb1, ehci_hcd:usb2   ← 计数不再为 0
+usb 2-1: new high-speed USB device number 2 using ehci-platform   3.84 s
+usb 2-1: New USB device found, idVendor=346d, idProduct=5678      4.02 s（+170 ms）
+usb 2-1: Product: Speed SD 3.1 / Manufacturer: Move
+```
+
+对比修复前：描述符读取从 **14 秒** 降到 **170 毫秒**，`can't set config #1, error -71` **完全消失**。中断挂在线 24 上，与推导的 hwirq 完全一致。
+
+### 6. 第 16 版：kmod 为什么没进镜像（问题与修正）
+
+第 14 版虽然把 `DEVICE_PACKAGES` 写进了 `rtl960x.mk`，但设备上 `/lib/modules/6.18.67/` 里依然只有 `crc-ccitt`、`usb-storage` 全无 —— 原因：
+
+- `DEVICE_PACKAGES` 只喂给 **image builder**（`include/image.mk` 里的 `PACKAGES`），**不会**让包被编出来；
+- 源码编译时包必须先在 `.config` 里选中（`CONFIG_PACKAGE_xxx=y`），否则 `opkg` 阶段无包可装，rootfs 与第 13 版逐字节相同（7 475 455 字节，这也是当时"加了模块但 sysupgrade 大小没变"的原因）。
+
+第 16 版修正：在 `.config` 与 `config.seed` 里同时选中
+`kmod-usb-net`、`-rndis`、`-cdc-ether`、`-cdc-ncm`、`-qmi-wwan`、`-cdc-mbim`、`kmod-usb-serial`、`-serial-option`、`kmod-usb-acm`、`kmod-usb-storage`、`usb-modeswitch`。
+
+### 7. 教训
+
+- **原厂 `irq` 日志不是 hwirq**，是虚拟号，必须用多个已知设备反推偏移，不能凭"看起来像 +8"就套。
+- **热插拔失灵 + 已插设备能认 + 传输极慢**，这三个症状同时出现，优先怀疑收不到中断，而不是 PHY 或供电。
+- 判断 host 侧是否正常，最快的办法是**同一硬件跑原厂固件**，一次就把"硬件坏"这条分支砍掉。

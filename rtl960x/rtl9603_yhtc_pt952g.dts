@@ -140,11 +140,13 @@
 };
 
 /* usb-hcd: On-chip USB 2.0 host: EHCI + OHCI share one interrupt line.
- * Addresses taken from the stock firmware boot log:
+ * Addresses from the stock firmware boot log:
  *   rtl86xx-ehci rtl86xx-ehci.1: irq 33, io mem 0x18021200
  *   rtl86xx-ohci rtl86xx-ohci.1: irq 33, io mem 0x18020200
- * The vendor numbers IRQs with a +8 offset from the GIC shared base,
- * so irq 33 here is GIC_SHARED 41.
+ * The vendor kernel prints virtual irq numbers with a +9 offset from the GIC
+ * hwirq (stock uart 39 -> hwirq 30, eth0 52 -> 43, IPI 76 -> 67), so irq 33 is
+ * hwirq 24. This DT binding numbers shared lines from 0 and the driver adds
+ * the 7 local lines, hence GIC_SHARED 17.
  */
 / {
 	usb_ohci: usb@18020200 {
@@ -152,7 +154,7 @@
 		reg = <0x18020200 0x100>;
 
 		interrupt-parent = <&gic>;
-		interrupts = <GIC_SHARED 41 IRQ_TYPE_LEVEL_HIGH>;
+		interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>;
 
 		status = "okay";
 	};
@@ -162,7 +164,7 @@
 		reg = <0x18021200 0x100>;
 
 		interrupt-parent = <&gic>;
-		interrupts = <GIC_SHARED 41 IRQ_TYPE_LEVEL_HIGH>;
+		interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>;
 
 		status = "okay";
 	};

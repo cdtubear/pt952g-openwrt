@@ -37,14 +37,23 @@ USB2 控制器工作，同时不破坏已跑通的 4 个 LAN 口。
 ## 部署
 
 ```bash
-cp 827-*.patch 828-*.patch  /srv/openwrt/target/linux/realtek/patches-6.18/
+cp 827-*.patch 828-*.patch 830-*.patch  /srv/openwrt/target/linux/realtek/patches-6.18/
 rsync -a files-6.18/        /srv/openwrt/target/linux/realtek/files-6.18/
 cd /srv/openwrt && make target/linux/prepare V=s && make -j14
 ```
 
 827 应用时会报 `Hunk #1 succeeded at ... with fuzz 1`，属正常（上下文受其他 Realtek 补丁影响）。
 
+> 另外两处**不在本目录**、但同属 USB 主线的改动：
+> - `rtl960x/device.mk` 的 `DEVICE_PACKAGES`：`kmod-usb-net`、`-rndis`、`-cdc-ncm`、`-cdc-ether`、`kmod-usb-serial`、`-serial-option`、`kmod-usb-storage`、`usb-modeswitch`（第 14 版）；
+> - `rtl960x/rtl9603_yhtc_pt952g.dts` 的 USB 节点：`interrupts = <GIC_SHARED 17 ...>`，此前误写 41（第 15 版，根因见进度文档第十节）。
+
 ## 验证基线
 
-产物 `uImage` 3 794 950 字节，crc32 `3dcfc97c`，md5 `e80ff09175ebe874d64b54bf60958520`。
-设备实跑日志见仓库 `docs/pt952g-usb-progress.md` 第八节。
+| 版本 | uImage 大小 | crc32 |
+|---|---|---|
+| 第 12 版 | 3 794 950 | `3dcfc97c`（该版实际内核 panic，仅留档） |
+| 第 13 版 | 3 796 736 | `11c9fb28` |
+| 第 15 版 | 3 796 736 | `67b285f1` |
+
+设备实跑日志见仓库 `docs/pt952g-usb-progress.md` 第八节与第十节。

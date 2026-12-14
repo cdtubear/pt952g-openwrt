@@ -1,11 +1,12 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> **状态（2026-12-14 23:40）**
+> **状态（2026-12-15 00:45）**
 > 系统底座可用：NAND 银行 B 启动 + ext4 overlay 持久化 + LuCI + 复位键；4 个 LAN 口 DSA 已配置。
 > **USB 主机口已打通**：EHCI `USB 2.0 started, EHCI 1.00` + OHCI 均注册成功，两个 hub 各 `1 port detected`。
 > 卡了很久的 `-145 / -79` 根因不是 PHY，而是**控制器只接受字节交换的 MMIO 访问** —— 启用 `CONFIG_SWAP_IO_SPACE=y` 后通用 `ehci/ohci-platform` 直接可用。
 > ⚠️ SWAP 是全局翻转：除 `reset-simple`（补丁 828）外，GMAC、交换机、**SPI-NAND 与 ECC**（补丁 830 + files 覆盖）都必须改 `__raw_*` 或 `REGMAP_ENDIAN_BIG`。第 12 版漏了后者，`spi-nand probe ... error -145` 导致根文件系统挂不上、内核 panic（当时误判为"LAN 通了"，实际是别的机器应答 ping）。
-> 详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节。
+> **新增（第 15 版，已实机验证）**：后一个坑是 **USB 中断号写错**。DTS 里原来是 `GIC_SHARED 41`，实际是 **17**（原厂虚拟号 33 按 +9 反推 hwirq 24，再减 7 条 local 线）。修好后 `/proc/interrupts` 显示 `MIPS GIC 24` 并有中断计数，U 盘描述符读取从 14 秒降到 170 毫秒，`can't set config #1, error -71` 消失。详情见 [`docs/pt952g-usb-progress.md`](docs/pt952g-usb-progress.md) 第八节与**第十节**。
+> **第 16 版**：补 USB 网卡/串口/存储驱动 —— 注意只在 `rtl960x.mk` 写 `DEVICE_PACKAGES` 不够，包必须在 `.config` 里选中（`CONFIG_PACKAGE_kmod-usb-*`）才会被编进 rootfs。
 
 ---
 
@@ -19,7 +20,7 @@
 | 闪存 | 256 MB SPI-NAND，128 KB 擦除 / 2 KB 页 |
 | Bootloader | **U-Boot 2011.12.NA-svn5097**，提示符 `9607C/9603C#`，`bootdelay=1` |
 | 以太网 | RTL960x 内置交换机（DSA `rtl960x-switch`）+ LUNA GMAC |
-| USB | RTL9607C 片内 **EHCI `0x18021200` + OHCI `0x18020200`**，共享中断 41 |
+| USB | RTL9607C 片内 **EHCI `0x18021200` + OHCI `0x18020200`**，共享中断 **`GIC_SHARED 17`**（hwirq 24） |
 | 无线 | **无 radio**（`/sys/bus/{pci,sdio}/devices` 全空，原厂自己也报 `wlan0: No such device`） |
 | 光口 | 原厂 EPON（23 个闭源 ko），主线无驱动，放弃 |
 | MAC / OMCI / 条码 | `34:E7:1C:83:63:8C` / `YHTC1C83638C` / `XT0189YH0000534` |

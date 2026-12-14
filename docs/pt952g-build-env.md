@@ -65,6 +65,7 @@ xz-utils bzip2 gzip perl patch diffutils
 | `patches/100-mtd-identify-ext4.patch` | `package/system/fstools/patches/` | 让 fstools 把 `rootfs_data` 认成 ext4（jffs2 在这颗 SPI-NAND 上必 `error -77`） |
 | `patches/827-mips-rtl960x-enable-swap-io-space.patch` | `arch/mips/Kconfig` → `MACH_REALTEK_RTL` | 加 `select SWAP_IO_SPACE`，USB 控制器才认（**这是 USB 打通的关键**） |
 | `patches/828-reset-simple-use-raw-accessors.patch` | `drivers/reset/reset-simple.c` | `readl/writel` → `__raw_*`，抵消 SWAP 对复位控制器的影响 |
+| `patches/830-mtd-nand-ecc-realtek-regmap-big-endian.patch` | `drivers/mtd/nand/raw/realtek/ecc-realtek.c` | ECC 引擎 regmap 加 `REGMAP_ENDIAN_BIG`；不做的话 `spi-nand probe ... -145` → 挂不上根文件系统 panic（有既有 022 补丁改同一文件，所以只能做成 patch，不能放 files） |
 | `files-6.18/.../rtl960x_dsa.c` | `target/linux/realtek/files-6.18/` | 交换机自建 regmap + `REGMAP_ENDIAN_BIG`（否则 SWAP 后 MDIO 超时） |
 | `files-6.18/.../rtl960x_gmac.c` | 同上 | GMAC 两个 `regmap_config` 加 `REGMAP_ENDIAN_BIG` |
 | `files-6.18/drivers/usb/host/{ehci,ohci}-platform.c` | 同上（新增覆盖层） | USB2 PHY 上电序列回放（2.5 s delayed work）+ 控制器等 PHY 的 completion |
@@ -138,7 +139,8 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh
 **当前有效（改了会直接影响设备）**
 
 - `rtl960x/rtl9603_yhtc_pt952g.dts` —— 3623 字节，当前在用的设备树（含 4 口 DSA、复位键 GPIO 549、串口）
-- `rtl960x/device.mk` —— 镜像尺寸约束：`KERNEL_SIZE 8m`、`IMAGE_SIZE 24m`、`BLOCKSIZE 128k`、`PAGESIZE 2048`、`kernel-lzma`、`sysupgrade-tar`
+- `rtl960x/device.mk` —— 镜像尺寸约束：`KERNEL_SIZE 8m`、`IMAGE_SIZE 24m`、`BLOCKSIZE 128k`、`PAGESIZE 2048`、`kernel-lzma`、`sysupgrade-tar`；`DEVICE_PACKAGES` 里带 USB 上网棒需要的 `kmod-usb-net` / `-rndis` / `-cdc-ncm` / `-cdc-ether` / `kmod-usb-serial(-option)` / `kmod-usb-storage` / `usb-modeswitch`
+- `rtl960x/rtl9603_yhtc_pt952g.dts` —— USB 节点中断是 `GIC_SHARED 17`（hwirq 24）。改这里之后**内核 `vmlinux` 不变**，只有末尾内嵌的 DTB 变，所以 uImage 大小不变但 crc 会变；验证方法：解 lzma 取尾部 FDT，`dtc -I dtb -O dts` 看 `interrupts = <0x00 0x11 0x04>`
 - `rtl960x/config.seed` —— 4 行：`TARGET_realtek` / `_rtl960x` / `DEVICE_yhtc_pt952g` / `CCACHE`
 - `rtl960x/patches/` —— DSA、内核 config、fstools 三个补丁
 
