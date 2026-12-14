@@ -386,29 +386,59 @@ ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
 hub 1-0:1.0 / hub 2-0:1.0: 1 port detected
 ```
 
-### 6. 4G 棒未枚举：端口其实在另一个控制器上
+### 6. USB-A 口到底在哪个控制器上（已定论）
 
-插上 4G 上网棒后，USB 口没有任何枚举日志，`/sys/bus/usb/devices` 只有两个 root hub。实测：
+一度推断"USB-A 口在控制器 #1"，**该推断错误**，起因是读错 PORTSC 偏移（见第 9 节）。插上 4G 棒后的实测证据表明：**口在控制器 #2**。
 
-| 读法 | 值 | 含义 |
-|---|---|---|
-| `echo "r 600 1" > /proc/usbpoke` | `44003887` | IP 门控仍在，未被破坏 |
-| `echo "r 21244 1" > /proc/usbpoke`（EHCI **#2** PORTSC） | `00000000` | `CCS=0`，电气上没检测到设备 |
-| `echo "r 20248 1" > /proc/usbpoke`（OHCI #2 端口状态） | `01080002` | 未见有效连接态 |
+```
+usb 2-1: new high-speed USB device number 2 using ehci-platform
+usb 2-1: New USB device found, idVendor=19d2, idProduct=0581
+```
 
-对照厂商 `usb.c` 的实例定义，USB-A 口接的是**控制器 #1**，不是我们一直用的 #2：
+厂商 `usb.c` 的两个实例（供参考）：
 
 | 控制器 | 基址 | IRQ 名 | PHY port | 状态 |
 |---|---|---|---|---|
-| **#1** | OHCI `0x18020000` / EHCI `0x18021000`（UTMI `0x180210a4`） | `BSP_USB_2_IRQ` | `port = 1`（ext ≈ `0x18140200`） | ❌ 未启用；读其寄存器会把总线读死 |
-| **#2** | OHCI `0x18020200` / EHCI `0x18021200`（UTMI `0x180212a4`） | `BSP_USBHOSTP2_IRQ`（= GIC_SHARED 41） | `port = 2, vport = 1`（ext `0x18140300`） | ✅ 已启用，hub 正常，端口无设备 |
+| #1 | OHCI `0x18020000` / EHCI `0x18021000`（UTMI `0x180210a4`） | `BSP_USB_2_IRQ` | `port = 1` | 未启用；读其寄存器会把总线读死，**不要碰** |
+| **#2** | OHCI `0x18020200` / EHCI `0x18021200`（UTMI `0x180212a4`） | `BSP_USBHOSTP2_IRQ`（= GIC_SHARED 41） | `port = 2, vport = 1`（ext `0x18140300`） | ✅ 已启用，USB-A 口在这里 |
 
-旁证：原厂内核日志里 U 盘是 `using rtl86xx-ehci`（实例 0 = #1）枚举出来的。
+### 8. 4G 棒已枚举，但 SET_CONFIGURATION 失败（当前卡点）
 
-### 7. 误判记录（重要，避免重复踩）
+插中兴 4G 棒（`19d2:0581`，Product `SZXF Mobile Boardband`，`bMaxPower=480mA`，`speed=480`）后：
+
+```
+usb 2-1: new high-speed USB device number 2 using ehci-platform   ← 3.84 s
+usb 2-1: New USB device found, idVendor=19d2, idProduct=0581       ← 17.59 s（慢 14 秒）
+usb 2-1: Product: SZXF Mobile Boardband
+usb 2-1: can't set config #1, error -71                            ← EPROTO，每次必现
+```
+
+判断：
+- 设备在**控制器 #2**（`ehci-platform 18021200.usb`）上，说明 USB-A 口确实挂 #2，之前"口在 #1"的推断是**错的**，起因是读错了 PORTSC 偏移（见下）。
+- `GET_DESCRIPTOR`（IN）最终能成，`SET_CONFIGURATION`（无数据阶段）稳定失败 → 指向 HS 信号质量或 DMA/PHY 调参，而不是驱动缺失。
+- 枚举耗时 14 秒、且 `unbind`/`bind` 后不再是即插即识，都符合"传输在反复重传"的特征。
+- 镜像里**没有** `usb-net` / `usb-serial` 模块（`/lib/modules/6.18.67` 只有 crc/gpio-button 等），即使配置成功也还需要补 `kmod-usb-net-rndis`、`kmod-usb-net-cdc-ncm`、`kmod-usb-serial-option`。
+
+### 9. 寄存器偏移勘误（重要）
+
+EHCI 操作寄存器基址 = `EHCI base + CAPLENGTH`（本板 CAPLENGTH=`0x10`，`ehci[21200]=01000010`）：
+
+| 寄存器 | 正确偏移 | 早期误读的偏移 |
+|---|---|---|
+| `USBCMD` | `0x18021210` | `0x21210` ✅（这个本来就对） |
+| `CONFIGFLAG` | `0x18021250` | `0x21240` ❌ |
+| `PORTSC` | `0x18021254` | `0x21244` ❌ |
+
+因此第 10 版"`PORTSC`/`CONFIGFLAG` 任何值都写不进"的结论**是误读保留区导致的，不成立**。修正后实测（有设备在位）：
+`0x21254 = 0x03180000` → 逻辑值 `0x00001803`，`CCS=1`、`CSC=1`，端口状态正常。
+
+SWAP_IO_SPACE 的结论不受影响（`HcPeriodicStart` 半字现象、驱动读回值搬位、以及启用后 EHCI 立刻 `USB 2.0 started` 都是独立证据）。
+
+### 10. 误判记录（避免重复踩）
 
 - **`ping 192.168.1.1` 在本机不可信**：`192.168.1.77` / `192.168.1.200` 这类不存在的地址同样"通"，是本机 TUN 代理假应答。第 12 版我曾据此宣称 "LAN 已恢复"，实际当时内核已 panic。**判断设备状态只能用串口日志 / 真实协议流量。**
-- 读 `0x18021000`（控制器 #1 CAPLENGTH）会再次把系统读死（串口不再响应），与早期"读 #1 锁死"的结论一致——原因是 #1 的 PHY/时钟没上电。
+- **不要把"寄存器读回 0"当成"写不进"**：先确认操作寄存器基址（`base + CAPLENGTH`），否则读到的是保留区。
+- 读 `0x18021000`（控制器 #1 CAPLENGTH）会把系统读死（串口不再响应）——#1 的 PHY/时钟没上电，别去碰。
 - `files-6.18` 的拷贝**先于**补丁应用：被现有补丁改过的内核文件不能放进 `files-6.18`，否则补丁上下文被冲掉报 `patch failed`。
 
 ```
