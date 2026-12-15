@@ -32,9 +32,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ hashFiles('rtl960x/config.seed') }}-${{ github.run_id }}
+          key: ccache-v3-${{ hashFiles('rtl960x/config.seed') }}-${{ github.run_id }}
           restore-keys: |
-            ccache-
+            ccache-v3-
 
       - name: Restore OpenWrt downloads
         uses: actions/cache@v4
@@ -60,13 +60,13 @@ jobs:
       - name: Restore toolchain / host tools
         uses: actions/cache@v4
         with:
+          # Do NOT cache build_dir - cached host build trees cause stale/broken
+          # toolchain rebuilds (symlink/permission loss on cache restore).
+          # Only cache the final installed staging_dir, keyed exactly (no loose
+          # prefix restore), so a mismatched toolchain never gets reused.
           path: |
             openwrt/staging_dir
-            openwrt/build_dir/host
-            openwrt/build_dir/toolchain-*
-          key: toolchain-${{ steps.owrt.outputs.sha }}-${{ hashFiles('rtl960x/config.seed') }}
-          restore-keys: |
-            toolchain-
+          key: toolchain-v3-${{ steps.owrt.outputs.sha }}-${{ hashFiles('rtl960x/config.seed') }}-${{ hashFiles('rtl960x/patches/config-6.18') }}
 
       - name: Install feeds
         working-directory: openwrt
@@ -107,10 +107,10 @@ jobs:
         if: failure()
         run: |
           echo "=== error lines (as annotations) ==="
-          grep -nE 'error:|Error [0-9]|make.*\*\*\*|FAILED|undefined reference|cannot find|No such file' /tmp/pt952g-build.log 2>/dev/null | tail -25 | while IFS= read -r line; do
+          grep -niE 'error|fail|killed|no such|cannot find|undefined|segmentation|make.*\*\*\*' /tmp/pt952g-build.log 2>/dev/null | tail -30 | while IFS= read -r line; do
             echo "::error::$line"
           done
-          echo "=== last 40 lines ==="
+          echo "=== last 40 lines (as annotations) ==="
           tail -40 /tmp/pt952g-build.log 2>/dev/null | while IFS= read -r line; do
             echo "::warning::LOG $line"
           done
