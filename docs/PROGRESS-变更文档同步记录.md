@@ -1,0 +1,240 @@
+# PT952G 变更—文档同步台账
+
+## 🔴 项目终止 / 设备已还原原厂（2026-12-16 01:35）—— 最终结论
+
+> **用户决定：放弃 OpenWrt 适配，设备全部还原原厂。** 这是本项目的最终状态，以下所有 OpenWrt 相关工作均为历史归档。
+
+**决策背景**：用户在评估了两条路径后明确表示——"原厂的核心价值是路由/WiFi/各种功能都能稳定使用，OpenWrt 的问题是都不太稳定，就连重启都会导致宕机，让我失去信心"，并要求"放弃适配 OpenWrt，将设备全部还原到原厂吧"。
+
+**关键事实链（实证，非猜测）**：
+1. 路径 X（原厂 + 注入 usbnet 模块）不可行：原厂 3.18.24 内核无 usbnet/rndis/cdc_ether 驱动；无编译头文件/符号 CRC（无 config.gz、autoconf.h、Module.symvers）；3.18 源码仓库被 DMCA 下架，全网不可得。
+2. 路径"适配 3.18 的 OpenWrt"不存在：OpenWrt 用 3.18 的是 Chaos Calmer 15.05（无 RTL9607C 支持）；支持 RTL9607C 的是 6.12/6.18（无 3.18）——两条线时间上错开。
+3. 调研同设备/同芯片：全网无 PT952G 的 OpenWrt 适配；上游 RTL9607C 只支持 3 台设备且 WiFi 普遍未支持；社区 2025 年才开始适配，仍早期。
+
+**还原执行（2026-12-16 01:30-01:35，全部在线 SSH 完成，无需串口）**：
+- 诊断：k0/mtd4、r0/mtd5 md5 与原厂一致（从未被改）；env/mtd1、env2/mtd2、k1/mtd6、r1/mtd7 被 OpenWrt 改。
+- 当前 OpenWrt 跑在 initramfs（cmdline 无 root=、overlay 在 /tmp/root），写 mtd 不影响运行系统。
+- 用 `mtd write <file> <label>`（label 名如 u-boot-env/k1/rootfs，非 mtdN）写回 4 个分区，md5 全部校验一致。
+- reboot 后串口确认原厂 3.18.24 / luna SDK V3.1.0 正常启动，br0/VoIP/OSGi/inetd/login 就绪；ping 1ms、HTTP80=302、串口 `Password:` 提示符。
+
+**同步更新的文档**：README.md（顶部终止状态块）、本台账（顶部最终结论）。此前 WiFi/LED/完整计划/LAN 方案等专项文档保留为历史归档。
+
+---
+
+## ★★ 历史目标澄清（2026-12-16 00:55，已被上面最终结论取代）
+> "我们的最终目标是，在原厂固件的基础上，设备的 USB 能够连随身 WiFi 进行上网，原厂的固件的那些功能都要。"
+
+**即：以原厂固件为主体（LAN/WiFi/LED/GPON 全部保留），只补 USB 随身 WiFi 上网能力。**
+这不是"OpenWrt 复刻原厂"，而是"原厂 + USB WAN"。此前几十轮在 OpenWrt 上折腾 PCIe WiFi 修复的方向与此不符，应停止。
+
+**关键技术现实（已实锤）**：
+- 原厂内核 3.18.24 **没有 usbnet/rndis/cdc_ether/cdc_ncm 任何驱动**（rootfs 模块列表 + stockboot.log 只有 usb-storage/uas 为证）。
+- 原厂内核是闭源/无 SDK（GPL 源码曾被下架），无法像 OpenWrt 那样重新配置编译加模块。
+- 因此"原厂 + USB WAN"的路径只有两条：
+  - **路径 X（给原厂内核注入 usbnet 模块）**：需原厂 3.18 内核源码 + 匹配 toolchain 编译 rndis_host/cdc_ether 的 .ko，再塞进原厂 rootfs 并 modprobe。可行性取决于能否拿到可编译的原厂 3.18 内核源码/头文件（当前 `/tmp/stock.vmlinux` 是 raw 非 ELF，无符号）。**未验证，难度高**。
+  - **路径 Y（回到 OpenWrt，把原厂体验补齐）**：OpenWrt 侧 USB WAN 早已打通（第 30 版，随身 WiFi 自动拿 IP），LAN 也通，缺的只是板载 WiFi AP 和 LED。板载 WiFi 冷启动可用（`link=0x11`/wlan2），软重启掉链可记录为已知限制（需 WiFi 时冷启动）。**这是当前最接近"日常可用"的路径**。
+
+**待用户决策**：走 X（原为本 + 注入驱动，风险高）还是 Y（OpenWrt + 补体验，已有基础）。
+
+---
+
+> 建立：2026-12-15 21:20
+> **用户指示（2026-12-16 00:50，最高优先级）**："直接参考原厂是怎么做的，不要一直猜，原厂都没问题，我们要做的只是基于原厂进行适配 OpenWrt，能够日常使用就行。"
+> **→ 工作原则**：任何驱动改动必须有原厂 3.18 内核 / 原厂二进制 / 实测寄存器为依据，禁止凭猜测改时序参数。优先复刻原厂序列，目标是"日常可用"，不追求完美根治而反复折腾硬件。
+> 目的：落实"**每次做了变更，所有相关文档必须同步更新**"的要求。任何代码/配置/固件变更后，先更新本台账，再更新对应专项文档，最后回复用户。
+
+---
+
+## 一、规则（每次变更必做）
+
+1. **改代码/配置/固件 → 更新台账**：在下方"变更记录"追加一行，写清变更内容、涉及文件、同步更新了哪些文档。
+2. **同步更新专项文档**：按下表"变更类型 → 必改文档"清单，逐一更新，不留过期结论。
+3. **清理过期结论**：旧状态不要直接删除，改为"历史状态"或加时间戳标注，避免误导（本项目的经验：过期结论曾导致多次走弯路，如"WiFi 挂 USB"、"LAN 不通"、"reboot 必死"）。
+4. **回复用户时列出**：本次改了哪些代码、更新了哪些文档。
+
+### 变更类型 → 必改文档对照表
+
+| 变更类型 | 必改文档 |
+|---|---|
+| PCIe / WiFi / 无线配置 | `PT952G-WiFi适配方案.md`、`README.md`、本台账 |
+| LAN / DSA / 交换机 / GMAC | `PT952G-LAN攻关方案.md`、`README.md`、本台账 |
+| LED / pinmux / /dev/mem | `PT952G-LED驱动方案.md`、`README.md`、本台账 |
+| 内核 config / 补丁 / 编译流程 | `pt952g-build-env.md`、`README.md`、本台账 |
+| 编译产物 / 固件版本 | `README.md`（顶部状态块）、本台账 |
+| 涉及多个子系统 | `PT952G-完整适配计划.md` 也要更新（含"实际完成记录"章节） |
+
+---
+
+## 二、变更记录（最新在上）
+
+### 2026-12-16 00:25 — 关键恶化：冷启动也失败，WiFi 芯片疑锁死
+
+- 回退到稳定版驱动（retry 10 次，无 phy_init）+ proc 调试后，00:19 断电冷启动**仍然 link=03**（try 0-9 全失败）。即回退软件也无法恢复——硬件状态变了。
+- 读寄存器（当前失败态）：`hostcfg 0x728=004abc43`（LTSSM=03 POLLING）、`0x000=819610ec`、`pcie_misc 0x504=41bf0000`、`PHY 0x008=00000081`。对比软重启失败态 `0x728=00cfb600`、`0x504=41bf2000`——都卡在 link down。
+- **判断**：PCIe 链路卡在 POLLING（发 Polling 收不到对端响应），强烈指向 **RTL8192ER endpoint 芯片锁死**，反复 PCIe reset + 短时断电可能让它进入坏状态。
+- GPIO sysfs 被驱动占用无法手动复位；`/proc/usbpoke` 可用但未验证 GPIO 地址。
+- 已试：仅加长 WiFi reset GPIO（assert 20→500ms / deassert 100→2000ms），其余不动 → **仍 link=03，10 次 try 全失败**。软件层面所有手段（early phy_init / IP reset / 加长 reset / 回退稳定版）全部无效。
+- **结论**：RTL8192ER endpoint 已锁死（冷启动、软重启都 link=03，卡 POLLING）。疑似某次 PCIe hot reset 中途断电导致芯片进入持久坏态。唯一恢复手段：**长时间断电（≥60 秒）让芯片彻底放电**。若无效则为硬件损坏。
+- 当前 k1 = `uImage-longreset`（含加长 reset + proc 调试），已刷入。长时间断电恢复后若 link=0x11，需评估是否回退 reset 延时。
+
+---
+
+### 2026-12-16 00:05 — 根治实验失败并回退，转数据驱动诊断
+
+**实验过程**（均在 Linux 侧秒级刷内核迭代）：
+1. early phy_init（try 0 失败立即 phy_init）→ `ret=0` 不挂死，但 link=00
+2. + IP reset after phy_init → 仍 link=00
+3. + 加长 WiFi reset（assert 100ms / deassert 1500ms / poll 3s）→ 仍 link=00
+4. **关键恶化：00:02 断电冷启动也失败了（link=00）**——说明实验补丁破坏了原本 try 0 就 link=0x11 的冷启动路径。
+
+**回退**：用 `pcie-realtek.c.before_earlyphy`（干净稳定版）恢复，重新加 `/proc/pciedbg` 调试接口（proc_ops 正确版）。编译中。目标：恢复冷启动 link=0x11 + 保留寄存器 dump 能力做冷热对比。
+
+**已抓到的软重启失败态寄存器**（`/proc/pciedbg`，存 `reg_softfail.txt`）：
+```
+hostcfg 0x000=819610ec  0x728(link)=00cfb600  0x1008=00000081  0x80c=000001ff
+PHY 0x000=00000030  0x008=00000081
+pcie_misc 0x504=41bf2000
+```
+待冷启动成功态对比。
+
+**教训**：early phy_init 虽不挂死，但会破坏冷启动。根治方向需基于冷热寄存器差异，不能盲目改 PHY 时序。
+
+---
+
+### 2026-12-15 23:20 — 根治突破：early phy_init 不挂死 + Linux 侧秒级刷机
+
+**重大进展**：
+1. **Linux 侧可直接 `mtd write` 刷内核**：`/dev/mtd6`(k1) 可写，`mtd write /tmp/uImage k1` 秒级完成（比串口 25 分钟快得多）。注意：误执行 `mtd erase k1` 会擦掉内核，必须立即写回（已用 `uImage-new` 恢复，magic 27051956 正确）。
+2. **刷新根因判断**：之前"phy_init 挂死"是误判。新内核把 `phy_init()` 放在 **try 0 失败后立即调用**（probe 上下文），实测 `early phy_init ret=0` 成功、系统不挂死（SSH 通）。挂死是旧 fallback 放在 10 次 retry 之后导致的时序问题。
+3. **但仍未 link up**：phy_init 后 link 从 03 变 00（PHY 被复位到 DETECT 态），`0x1008` trigger 后仍不训练。判断是 phy_init 内部复位了 PHY 后缺少 IP reset pulse（原厂顺序：IP reset → PHY init → trigger）。已加 IP reset after phy_init 补丁，编译验证中。
+
+**当前 pcie 驱动状态**（`pcie-realtek.c`）：
+- retry 从 10 次减到 4 次（避免脏 PHY 上反复 toggle 死锁）
+- try 0 失败后立即 `phy_init()` + IP reset pulse（待验证）
+- 冷启动 try 0 就 link up，不受影响
+
+**刷机方式固化**：内核更新 = 编译 → `cat uImage | ssh "cat >/tmp/x"` → `mtd write /tmp/x k1` → `reboot -f`（SSH），全程几分钟。rootfs 不用动（配置已固化在 uci-defaults）。
+
+**LED 诊断结论**：`/dev/mem` 读 MMIO 物理地址（0x18023000）报 `Bad address`——用户态无法访问，即使 DEVMEM=y。LED 寄存器 dump 必须写 builtin 内核驱动经 sysfs，待 PCIe 根治后处理。
+
+**同步文档**：✅ 本台账
+
+---
+
+### 2026-12-15 21:55 — 修复 sysupgrade 刷坏的 rootfs（串口重刷）
+
+**背景**：断电重启后设备循环重启（40 秒 3 次），内核报 `mtdsplit: no squashfs found in "rootfs"`。根因：21:42 的 `sysupgrade` 把固件当 UBI 处理（日志 "Volume ID 1 ... rootfs_data"），只写了 k1 两次，**没正确写 mtd7 rootfs**，导致 squashfs magic 丢失。确认不是供电问题（用户确认供电正常）。
+
+**修复**：从 21:41 的 `sysupgrade-stable.bin` 提取 kernel（5,068,703B）+ root（4,325,380B，magic `hsqs` 正确），用 `flash3.ps1 -ColdBoot` 串口 YMODEM 分别重刷：
+- kernel → `0x2b80000`（k1，8MB）
+- rootfs → `0x3380000`（rootfs，24MB）
+- 21:55:45 抢到 U-Boot 开始传输；22:16:36 **kernel 刷完且 crc 校验一致（51629d22）**；22:36:20 **rootfs 刷完且 crc 校验一致（3a2a6f30）**；`ALL DONE`（22:36）。刷机数据层面完全成功。
+- 但刷完后启动异常：22:46 重新上电后抓到一次内核日志跑到 51.9 秒（lan3 forwarding，rootfs 修复成功无 "no squashfs"），随即又回 preloader；之后 22:52 起设备彻底静默——180 秒 spam 串口 0 字节、ping 100% 丢包、ARP 无条目，完全离线。
+- **根因新发现（22:55）**：原厂 U-Boot env 有启动看门狗回退机制 `boot_by_tryactive`：`sw_tryactive != 2` 时会 `run en_wdt`（`mw b8003268 e7c00000` 启动 watchdog），原厂系统有服务喂狗，OpenWrt 没有 → 每 ~50 秒 watchdog 超时重启。已写 `fix_wdt_simple.ps1` 想抢 U-Boot 设 `sw_tryactive=2`（走 boot_by_commit 不启 watchdog），但设备已彻底离线无法抢。待重新上电后重试。
+- 关键 env：`sw_active=0`、`sw_commit=0`、`sw_tryactive=2`（当前备份值，但可能运行时被改成 0/1）、`en_wdt=mw b8003268 e7c00000`。
+
+**重要教训**：**这个板子不要用 sysupgrade！** `platform_do_upgrade` 对 `yhtc,pt952g` 虽设置 `CI_KERNPART=k1`/`CI_ROOTPART=rootfs`，但 `nand_do_upgrade` 走了 UBI 路径写坏 rootfs。刷机一律用串口 YMODEM（`flash3.ps1` 分别刷 kernel+rootfs）。
+
+**同步文档**：✅ 本台账、✅ `README.md`（刷机章节警示）、✅ `pt952g-install.md`（若涉及）
+
+---
+
+### 2026-12-15 21:50 — U-Boot 层可行性研究（结论：无 PCIe 代码，方向调整）
+
+**用户诉求**：改 U-Boot 层重走 PHY 初始化，根治软重启掉链。
+
+**研究发现**（分析原厂 `mtd0_boot.bin` 786KB + `mtd1.bin` env）：
+- U-Boot/Preloader 里**完全没有 PCIe 初始化代码**：搜索 `0x18000504`/`0x18b20000`/`0x41bf0000`/`0x18023010` 等常量全部无命中。
+- U-Boot bootcmd 只有 `en_wdt=mw b8003268 e7c00000` + `spi_nand read` + `bootm`，无 PCIe/WiFi 操作。
+- 结论：PCIe PHY 初始化 100% 在原厂内核做；"U-Boot 层重走 PHY"= 从零写 PHY 初始化汇编进原厂二进制（无源码），不现实。
+
+**方向调整**：改 watchdog reset mode（补丁 835 当前强制 `OTTO_WDT_MODE_SOC`）→ 实验 `OTTO_WDT_MODE_CPU`，让软重启走更接近冷启动的路径。待设备恢复后实验。
+
+**设备现状**：断电重启后一度抓到 preloader DDR 校准 + 两遍 Linux 启动（link=0x11 成功），但随后串口静默、SSH 拒绝——疑似 DC 供电接触不良导致反复重启/停摆（历史同类问题）。需用户检查供电。
+
+**同步文档**：✅ 本台账、✅ `PT952G-WiFi适配方案.md`（U-Boot 结论章节）
+
+---
+
+### 2026-12-15 21:42 — 紧急回退：phy_init fallback 挂死系统
+
+**背景**：21:18 固件通过 SSH 传输 + `sysupgrade -n` 系统内刷机成功（比串口快得多，1-2ms 通）。但 sysupgrade 后的**软重启**触发了 phy_init fallback，系统**彻底挂死**（串口无输出、SSH 断连、Ctrl-C 无响应）。
+
+**根因**：软重启（watchdog SOC reset）后 PHY 处于中间态，此时在 Linux 里调 `phy_init()` 写 MDIO 寄存器会挂死总线（命中历史死路"probe 阶段访问 PHY 寄存器挂死"）。结论：**软重启掉链无法在 OpenWrt 内核层用 phy_init 安全修复**。
+
+**回退动作**：
+- `_deploy/revert_phy_reinit.py` 移除 `pcie-realtek.c` 里的 phy_init fallback 块（size 8880→7750）
+- 重新编译：`_build/firmware/sysupgrade-stable.bin`（21:41，9.4MB），保留 WiFi 持久化 + DEVMEM，去掉挂死补丁
+- 设备当前卡死，**必须断电冷启动**才能恢复；恢复后需重刷稳定固件
+
+**软重启掉链的正确方向**（待后续）：不能碰 Linux PHY。可选：① 接受"只冷启动"（reboot 后 WiFi 需重新断电）；② 在 U-Boot 层修软重启 PHY 初始化。
+
+**同步更新的文档**：
+- ✅ 本台账
+- ✅ `docs/PT952G-WiFi适配方案.md`（软重启掉链章节改为"失败回退记录"）
+- ✅ `README.md`（顶部状态块 + 死路清单）
+- ✅ `docs/PT952G-完整适配计划.md`（状态更新）
+
+**经验**：① IP 通时优先 SSH+sysupgrade 刷机（md5 校验 + 传 /tmp），远快于串口；② dropbear 无 sftp-server，SCP 不可用，改用 `cat fw | ssh "cat > /tmp/fw.bin"`；③ 顶层 `.config` 必须用 `CONFIG_KERNEL_*` 前缀才会转成内核符号。
+
+---
+
+### 2026-12-15 21:20 — 本轮：PCIe 软重启修复 + WiFi 持久化 + DEVMEM + 固件编译
+
+**背景**：用户"上电了，所有问题都要解决，LED 还需驱动"。串口诊断发现：冷启动 WiFi 硬件正常（link=0x11/wlan2/hostapd），但 radio2 配置 `disabled=1`+`country=00`（hostapd 报 Invalid country_code）；执行 `wifi reload` 触发软重启后 PCIe 掉链（link=0x03/wlan2 消失）；LED `/sys/class/leds/` 为空。
+
+**代码/配置变更**：
+| 文件 | 变更 |
+|---|---|
+| `files-6.18/drivers/pci/controller/pcie-realtek.c` | 加 `phy_init()` fallback：10 次 trigger 全失败后重新校准 PHY 再训练（修软重启掉链；冷启动不触发） |
+| `package/base-files/files/etc/uci-defaults/60_pt952g_wifi`（新增） | 无条件创建 radio2 AP 配置：完整 PCIe path / disabled=0 / country=CN / SSID PT952G-WiFi / WPA2 key |
+| `.config` | `CONFIG_KERNEL_DEVMEM=y`（关键：顶层必须用 KERNEL_ 前缀才会转成内核符号） |
+| `target/linux/generic/config-6.18` | `CONFIG_DEVMEM=y`；关 `CONFIG_IO_STRICT_DEVMEM` |
+
+**编译产物**：`_build/firmware/sysupgrade-devmem.bin`（21:18，9,400,575 B），含全部修复 + CONFIG_DEVMEM=y。
+**编译坑**：WSL 里 `make` 的 `find -execdir` 因 PATH 含 WorkBuddy sandbox shim 路径而失败 → 编译时先 `export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`。
+
+**用户决策**：
+- LED 路径：选"烧写时带诊断抓寄存器"（不切原厂、不额外断电）
+- 烧写时机：选"编译完就准备烧写"
+
+**设备现状**：软重启掉链中（wlan2 消失），等待断电烧写。
+
+**同步更新的文档**：
+- ✅ `README.md`（顶部状态块、第2节运行状态、7.1 LAN结案、7.2 LED/WiFi、第8节文档索引、第9节待办、死路清单第6条）
+- ✅ `docs/PT952G-WiFi适配方案.md`（全文重写为打通状态）
+- ✅ `docs/PT952G-LED驱动方案.md`（更新日志 + 路径决策 + 诊断准备）
+- ✅ `docs/PT952G-完整适配计划.md`（加最新状态速览 + 第六节实际完成记录）
+- ✅ `docs/PT952G-LAN攻关方案.md`（加结案状态块）
+- ✅ `docs/pt952g-build-env.md`（坑清单第2条补 WorkBuddy sandbox shim 的 PATH 污染变体）
+- ✅ 本台账
+
+**待验证（烧写后）**：冷启动 link=0x11 + wlan2；AP 广播 PT952G-WiFi；软重启 phy_init fallback 恢复 link；`/dev/mem` 抓 LED 寄存器。
+
+---
+
+### 2026-12-15 早期 — LAN 打通 / reboot 修复 / PCIe 初通（历史补记）
+
+- LAN：`PHY_PATCH_DONE` 假设推翻，字节序/时钟层修复 → `PT952G-LAN攻关方案.md` 结案块
+- reboot：补丁 835（watchdog regmap 大端 + 强制 SOC reset）→ `README.md`
+- PCIe 初通：DTS pcie0=okay + gen1x1 PHY、PLL 0x41bf0000、raw config、LTSSM → `PT952G-WiFi适配方案.md`
+
+---
+
+## 三、文档清单与最后同步时间
+
+| 文档 | 主题 | 最后同步 |
+|---|---|---|
+| `README.md` | 总览 / 状态 / 分区 / 编译 / 刷写 / 已知问题 | 2026-12-15 21:20 |
+| `docs/PROGRESS-变更文档同步记录.md` | 本台账 | 2026-12-15 21:20 |
+| `docs/PT952G-WiFi适配方案.md` | WiFi / PCIe | 2026-12-15 21:20 |
+| `docs/PT952G-LED驱动方案.md` | LED | 2026-12-15 21:20 |
+| `docs/PT952G-完整适配计划.md` | 三大项总计划 | 2026-12-15 21:20 |
+| `docs/PT952G-LAN攻关方案.md` | LAN（已结案） | 2026-12-15 21:20 |
+| `docs/pt952g-build-env.md` | 编译环境 | 2026-12-15 21:20（坑清单补 PATH 污染变体） |
+| `docs/pt952g-usb-progress.md` | USB 进度归档 | 2026-12-15 03:52（本轮未涉及） |
+| `docs/pt952g-openwrt-install.md` | 安装维护手册 | 2026-12-14 21:04（本轮未涉及） |
+| `docs/pt952g-usb5g-plan.md` | USB 5G 方案 | 2026-12-15 00:43（本轮未涉及） |
+| `docs/pt952g-openwrt-feasibility.md` | 可行性评估快照 | 2026-12-14 20:57（历史快照） |
+| `docs/legacy-en7526fu-bringup.md` | 历史误判文档，勿参考 | 2026-12-14 20:56（归档） |
+| `docs/原厂寄存器对照操作流程.md` | 原厂寄存器对照流程 | 2026-12-15 04:52（本轮未涉及） |

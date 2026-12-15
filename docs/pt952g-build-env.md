@@ -113,6 +113,7 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh
 
 1. **PowerShell 会吞 `$`**。`wsl bash -lc "...$VAR..."` 里变量先被 PowerShell 展开，`$(seq 1 40)` 会报“`seq` 不是 cmdlet”。→ 所有逻辑写成 `_deploy/*.sh`，再 `wsl bash /mnt/d/.../x.sh`。
 2. **PATH 必须清洗**。WSL 会继承 Windows 的 PATH，实测里面有三十多条 `/mnt/c/...`，构建时 host 工具会抓到 Windows 的 exe，报各种莫名错误。→ `env PATH=/srv/openwrt/staging_dir/host/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin make ...`。
+   - **2026-12-15 21:18 新变体**：WorkBuddy 宿主还会往 PATH 注入 `.../sandbox-center-runtime-kit/shim/safe-bin`，`package/install` 阶段的 `find -execdir` 检测到该不可信路径会直接报 "insecure ... with the -execdir action" 并 `Error 1`（表现为 `package/install` 失败但无其他错误细节）。解决：编译前先 `export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`（见 `PROGRESS-变更文档同步记录.md` 21:20 条）。
 3. **必须 root**。`/srv` 属于 root，产物属主是 root。
 4. **后台编译要用 `setsid nohup ... &` 加 `</dev/null`**。否则终端会话（或调用它的工具进程）一结束，`make` 就被连带杀掉，日志停在半截。
 5. **`-Werror=missing-prototypes`**。内核里新增导出函数（如 `rtl960x_usb2_phy_bringup()`、`rtl960x_usb_phy_wait()`）必须先写原型声明，否则整个 build 失败。

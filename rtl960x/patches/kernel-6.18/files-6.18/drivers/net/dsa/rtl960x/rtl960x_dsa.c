@@ -1063,6 +1063,10 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
 	/*
 	 * PHY_PATCH_DONE enables PHY control via SoC. This is required for PHY
 	 * access, including patching and must be set before the PHYs are probed.
+	 *
+	 * NOTE: leave WRAP_GPHY_MISC untouched. The vendor bootloader has already
+	 * patched the GPHYs; setting PATCH_DONE from Linux drops the link (confirmed
+	 * both in the SDK transliteration work and by a runtime /proc/usbpoke test).
 	 */
 
 	ret = rtl960x_setup_user_mdio(ds);
