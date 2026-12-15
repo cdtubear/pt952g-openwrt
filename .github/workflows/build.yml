@@ -98,10 +98,18 @@ jobs:
 
       - name: Build
         working-directory: openwrt
-        env:
-          PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
-          time make -j${JOBS}
+          set -o pipefail
+          time make -j${JOBS} 2>&1 | tee /tmp/pt952g-build.log
+          echo "BUILD_RC=${PIPESTATUS[0]}"
+
+      - name: Show build errors on failure
+        if: failure()
+        run: |
+          echo "=== last 60 lines of build log ==="
+          tail -60 /tmp/pt952g-build.log || true
+          echo "=== error lines ==="
+          grep -nE 'error:|Error [0-9]|make.*\*\*\*|FAILED|undefined reference' /tmp/pt952g-build.log | tail -30 || true
 
       - name: Inspect images
         run: |

@@ -1,5 +1,60 @@
 # PT952G 变更—文档同步台账
 
+## 🔴 编译失败与修复（2026-12-16 04:00）
+
+- **run #18（5ea329c，新补丁版）失败**：Build 步骤 `exit code 2`，编译 21 分钟后失败（19:00→19:21）。补丁应用/defconfig/download 全部成功，问题在编译阶段。
+- **对照**：run #17（caf8a56，旧 build.yml 无新补丁）**成功**（27分钟）→ 确认是新改动引入。
+- **可疑改动**：① DTS 的 LED 节点用了 `function`/`color`/`function-enumerator` + `#include <dt-bindings/leds/common.h>`（该头文件在 realtek target 路径未验证）；② build.yml 的 Build 步骤设了 PATH 覆盖（可能移除 staging_dir/host/bin）。
+- **修复**：① LED 节点改为最兼容写法（只用 label + gpios + default-state），去掉 common.h include；② 去掉 Build 步骤的 PATH 覆盖；③ build.yml 加失败时输出 build log 最后 60 行 + error 行到日志，便于下次定位。
+- 待重新推送编译验证。
+
+---
+
+## 📁 项目目录与运维约定（2026-12-16 03:20，用户明确）
+
+> **用户要求：本光猫所有操作产生的文件都放在 `pt952g-openwrt` 文件夹下，且文档/操作/文件三者要对得上。**
+
+**目录结构（新增 `ops/`）**：
+| 路径 | 用途 |
+|---|---|
+| `ops/scripts/` | 所有运维脚本（备份、登录、tftp、刷机、验证） |
+| `ops/backup/stock-20261216/` | 全量原厂备份（mtd1~mtd9 分区镜像 + md5） |
+| `ops/logs/` | 所有操作日志（backup.log 等） |
+| `rtl960x/patch_scripts/` | 编译期补丁脚本（apply_all.sh / inject_sysupgrade.py） |
+
+**每次操作规范**：脚本放 `ops/scripts/`、日志放 `ops/logs/`、备份放 `ops/backup/`；操作完立即更新本台账，保证文档记录的路径与实际文件一致。
+
+**当前优先级（用户 2026-12-16 03:13 重排）**：
+1. **P1 全量备份**（✅ 主体完成 03:56）——刷机前保险，备份当前原厂所有 mtd 分区
+2. **P2 编译完成后先验证 reboot 真重启 + sysupgrade 真刷机**——用户最在意的稳定性
+3. **P3 再验证其他**——USB 上网 / 4 LAN / LED / 按键
+
+**P1 备份结果（2026-12-16 03:56，已校验）**：
+| 分区 | 大小 | md5 | 校验 |
+|---|---|---|---|
+| mtd1 env | 128K | f48b48ab6a14faea7ba461f6bfc17661 | ✅ 设备/PC 一致 |
+| mtd2 env2 | 128K | 27e7fa7491a8dff4cd4975dd4652f9b2 | ✅ |
+| mtd3 config | 11M | 10234c1d9517ee6f5caf570e3bcb5479 | ✅ |
+| mtd4 k0 | 8M | 11c0f34640f130e83f5e4a79ed4d4fb6 | ✅ 原厂内核 |
+| mtd5 r0 | 24M | 3d6ea1666d610b39e9f394ff08be85b8 | ✅ 原厂 rootfs |
+| mtd6 k1 | 8M | 11c0f34640f130e83f5e4a79ed4d4fb6 | ✅ |
+| mtd7 r1 | 24M | 3d6ea1666d610b39e9f394ff08be85b8 | ✅ |
+- 清单：`ops/backup/stock-20261216/md5-summary.txt`
+- mtd4-7 md5 与昨天还原时写入的原厂值完全一致 → 当前设备是干净原厂双 bank
+- mtd8(osgi)/mtd9(app) 数据分区备份中（只读、从未改动，优先级低）
+- 注意：mtd0(boot) Linux 下读不出（NAND 裸区 ECC ERROR），从未被 OpenWrt 刷写，无需备份；如需可在 U-Boot 下 `spi_nand read.raw`
+
+**备份方法（已验证可靠）**：原厂 busybox tftp 是交互式的，`tftp -p -l` 参数形式会卡进 `tftp>` 提示符。正确做法：
+```
+# 设备上
+cat /dev/mtdN > /tmp/mtdN.bin
+printf 'connect 192.168.1.2\nbinary\nput /tmp/mtdN.bin mtdN.bin\nquit' | tftp
+md5sum /dev/mtdN    # 与 PC 侧 Get-FileHash 对比校验
+```
+PC 侧跑 `ops/scripts/tftp_recv_server.py`（UDP 69，接收 PUT）。设备 br0=192.168.1.1，PC=192.168.1.2。登录原厂：`CUAdmin/CUAdmin`；串口有 `drop_vm_cache`/`Unknown host` 循环刷屏，登录前先连发 Ctrl-C 打断。
+
+---
+
 ## 🟢 新方案：GitHub Actions 云端编译精简版（2026-12-16 02:50）
 
 > 用户新需求：不本机编译，走 GitHub Actions；功能集 = USB 随身 WiFi 上网 + 4 LAN 路由 + LED + 原厂按键；**放弃板载 WiFi**；修好 sysupgrade；reboot 要真重启。
