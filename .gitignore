@@ -1,0 +1,5 @@
+# Large backup images and operation logs - keep local only, never in git
+ops/backup/*.bin
+ops/backup/*/*.bin
+ops/logs/*.log
+.idea/

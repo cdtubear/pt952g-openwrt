@@ -1,24 +1,0 @@
-connect: Connection refused
-: Unknown host.: Unknown host.connect: Connection refused
-cat: can't open '/var/run/monitord.pid': No such file or directory
-kill: you need to specify whom to kill
-/etc/init.d/rc36: line 18: /etc/scripts/usbupgrade.sh: not found
-starting pid 1884, tty '/dev/ttyS0': '/bin/login -p'
-starting pid 1890, tty '': '/bin/monitord'
-login: starting pid 1891, tty '': '/bin/inetd'
-===== monitord =====
-Debug message: off
-Monitor Timer: 15 sec.
-Start up OSGi........................
-connect: Connection refused
-connect: Connection refused
-ERROR: Error reloading cached bundle, removing it: /var/osgi_app/felix-cache/bundle18
-ERROR: Error reloading cached bundle, removing it: /var/osgi_app/felix-cache/bundle18
-java.io.FileNotFoundException: /var/osgi_app/felix-cache/bundle18/bundle.location (No such file or directory)
-connect: Connection refused
-connect: Connection refused
-connect: Connection refused
-: Unknown host.: Unknown host.1970-01-01 08:01:01.632:INFO:oejs.Server:jetty-7.x.y-SNAPSHOT
-1970-01-01 08:01:01.904:INFO:oejsh.ContextHandler:started o.e.j.s.ServletContextHandler{/,null}
-1970-01-01 08:01:02.314:INFO:oejs.AbstractConnector:Started SelectChannelConnector@0.0.0.0:8080
-connect: Connection refused
