@@ -106,10 +106,26 @@ jobs:
       - name: Show build errors on failure
         if: failure()
         run: |
-          echo "=== last 60 lines of build log ==="
-          tail -60 /tmp/pt952g-build.log || true
-          echo "=== error lines ==="
-          grep -nE 'error:|Error [0-9]|make.*\*\*\*|FAILED|undefined reference' /tmp/pt952g-build.log | tail -30 || true
+          echo "=== error lines (as annotations) ==="
+          grep -nE 'error:|Error [0-9]|make.*\*\*\*|FAILED|undefined reference|cannot find|No such file' /tmp/pt952g-build.log 2>/dev/null | tail -25 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "=== last 40 lines ==="
+          tail -40 /tmp/pt952g-build.log 2>/dev/null | while IFS= read -r line; do
+            echo "::warning::LOG $line"
+          done
+          # Also save a short error digest as an artifact for easy download
+          { echo "=== ERRORS ==="; grep -nE 'error:|Error [0-9]|make.*\*\*\*|FAILED|undefined reference|cannot find' /tmp/pt952g-build.log 2>/dev/null | tail -40; echo "=== TAIL ==="; tail -80 /tmp/pt952g-build.log 2>/dev/null; } > build-error-digest.txt || true
+        # end run
+
+      - name: Upload error digest
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt952g-build-error-digest
+          path: build-error-digest.txt
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Inspect images
         run: |
