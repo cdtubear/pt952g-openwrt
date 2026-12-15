@@ -1,5 +1,14 @@
 # PT952G 变更—文档同步台账
 
+## 📥 后续：文件取回 + 黄金版重建可行性评估（2026-12-16 02:42）
+
+- **文件取回**：清空回收站后，从 GitHub `a46b806` 重新克隆回 `D:\project\laipu\pt952g-openwrt`（53 文件、14 文档齐全）。`_backup`/`_build`/`_deploy` 不在 git 里，不可取回。
+- **黄金版定义**：第30版 = commit `0be9632`（2026-12-15 03:33，"上网棒零掉线、自动拿租约"）。最终归档 `a46b806` 混入了失败的 PCIe/WiFi 实验补丁。
+- **第30版 vs HEAD 差异**：HEAD 多用 1182 行失败实验——`phy-rtk-pcie.c`、`realtek_otto_wdt.c`、`835-wdt-reboot-fix.patch`、DTS 里 `pcie0=okay` + gen1x1、DSA +4 行。黄金版可从 `0be9632` 精确 checkout 重建。
+- **重建可行性**：编译材料（config-6.18/DTS/device.mk/全部驱动/补丁/openwrt.config）在 git 里齐全；编译环境文档 `pt952g-build-env.md` 完整记录了从零 8 步。**但 WSL 已卸载、`_deploy` 搭建脚本（wsl-setup/bootstrap/run8 等，从未进 git）已随删除丢失且回收站清空**，需按文档重写脚本 + 重装 WSL + 重拉 OpenWrt 源码（约 11G 下载 + 半小时以上全量编译）。**可行，但工作量大**。
+
+---
+
 ## 🔴 项目终止 / 设备已还原原厂（2026-12-16 01:35）—— 最终结论
 
 > **用户决定：放弃 OpenWrt 适配，设备全部还原原厂。** 这是本项目的最终状态，以下所有 OpenWrt 相关工作均为历史归档。
