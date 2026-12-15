@@ -1,0 +1,33 @@
+#!/bin/sh
+# Hotplug: bind the WWAN DHCP interface to the USB dongle netdev as soon as
+# it appears, and bring it up immediately (the "open within 3s" requirement).
+# Also handles removal by unbinding (netifd tears the iface down).
+
+[ "$ACTION" = "add" ] || [ "$ACTION" = "remove" ] || exit 0
+[ -n "$DEVNAME" ] || exit 0
+
+# Only claim USB-net class devices, not storage/serial.
+# DEVNAME is the netdev name for usbnet class (eth1/usb0/wwwan0).
+case "$DEVNAME" in
+	eth*|usb*|wwan*) ;;
+	*) exit 0 ;;
+esac
+
+# Skip our own LAN bridge/DSA ports.
+case "$DEVNAME" in
+	lan*|br-lan) exit 0 ;;
+esac
+
+if [ "$ACTION" = "add" ]; then
+	# Bind interface to this netdev and (re)start it right away.
+	uci set network.wwan.device="$DEVNAME"
+	uci commit network
+	ifup wwan >/dev/null 2>&1 &
+	logger -t pt952g-wwan "USB WAN up on $DEVNAME"
+else
+	# Dongle removed: detach so the interface isn't stuck on a dead device.
+	uci -q delete network.wwan.device
+	uci commit network
+	ifdown wwan >/dev/null 2>&1
+	logger -t pt952g-wwan "USB WAN removed: $DEVNAME"
+fi

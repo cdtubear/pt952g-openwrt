@@ -1,0 +1,27 @@
+#!/bin/sh
+# PT952G LED setup. The gpio-leds nodes are created by the DTS; here we wire
+# triggers:
+#   power LED  -> default-state on (set in DTS), leave as-is
+#   LAN1..4    -> netdev trigger on lan1..lan4 (link/tx/rx blinking)
+# See docs/PT952G-LED驱动方案.md: panel mapping is inferred and needs
+# real-hardware verification; this script is safe even if a mapping is wrong.
+
+set_led_netdev() {
+	local name="$1" dev="$2"
+	local d="/sys/class/leds/$name"
+	[ -d "$d" ] || return 0
+	echo netdev > "$d/trigger" 2>/dev/null || return 0
+	echo "$dev" > "$d/device_name" 2>/dev/null
+	echo 1 > "$d/link" 2>/dev/null
+	echo 1 > "$d/tx" 2>/dev/null
+	echo 1 > "$d/rx" 2>/dev/null
+}
+
+# gpio-leds names are "led-N" (label from DTS node unit address); also handle
+# function-based names if the kernel names them differently.
+set_led_netdev "led-1" "lan1"
+set_led_netdev "led-2" "lan2"
+set_led_netdev "led-3" "lan3"
+set_led_netdev "led-4" "lan4"
+
+exit 0

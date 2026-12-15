@@ -3,18 +3,27 @@
 // Youhua (YHTC) PT952G / board PT936G REV1.0
 // SoC: Realtek RTL9603C (MIPS interAptiv, CPU0 950MHz / CPU1 500MHz)
 // RAM: 256MB DDR3   NAND: 256MB SPI-NAND (128K erase, 2K page)
+//
+// Scope (2026-12-16): USB cellular/WiFi dongle WAN + 4-port LAN routing,
+// on-board LEDs, reset button. On-board PCIe WiFi is intentionally disabled.
 
 /dts-v1/;
 
 #include "rtl960x.dtsi"
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
 
 / {
 	compatible = "yhtc,pt952g", "realtek,rtl960x-soc";
 	model = "YHTC PT952G";
-};
 
-/ {
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
 	keys {
 		compatible = "gpio-keys";
 
@@ -22,17 +31,78 @@
 			label = "reset";
 			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
 			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+	};
+
+	/* On-board LEDs via gpio-leds.
+	 * RTL9607C pins 6..10 are the first five LED-capable pins (pled0..pled4,
+	 * per upstream pinctrl-rtl9607c.c). By NOT declaring a pledN pinctrl
+	 * function here, gpio-leds request_enable() sets IO_GPIO_EN(0x38) and
+	 * switches these pins to GPIO mode automatically.
+	 *
+	 * NOTE: the exact GPIO->panel-lamp mapping was never captured from stock
+	 * (all prior register dumps were empty). This mapping is the best-effort
+	 * inference (power + 4 LAN) and MUST be verified on real hardware; see
+	 * docs/PT952G-LED驱动方案.md. Worst case: a lamp is on the wrong pin —
+	 * it will not affect system stability.
+	 */
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: led-0 {
+			function = "power";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+
+		led_lan1: led-1 {
+			function = "lan";
+			function-enumerator = <1>;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 7 GPIO_ACTIVE_LOW>;
+		};
+
+		led_lan2: led-2 {
+			function = "lan";
+			function-enumerator = <2>;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+		};
+
+		led_lan3: led-3 {
+			function = "lan";
+			function-enumerator = <3>;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 9 GPIO_ACTIVE_LOW>;
+		};
+
+		led_lan4: led-4 {
+			function = "lan";
+			function-enumerator = <4>;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
 		};
 	};
 };
 
 &chosen {
-	bootargs = "console=ttyS0,115200 earlycon";
+	bootargs = "console=ttyS0,115200 earlycon reboot=cold";
 };
 
 &ecc0 {
 	status = "okay";
 };
+
+/* NOTE: watchdog0 (watchdog@3260, realtek,rtl9310-wdt, reset-mode=soc) is
+ * already defined and enabled in upstream rtl960x.dtsi — do NOT redefine it
+ * here. `reboot=cold` in bootargs selects OTTO_WDT_MODE_SOC in the driver's
+ * restart handler (REBOOT_* -> OTTO_WDT_MODE_*).
+ *
+ * If a truly power-cycle-like restart is later needed, add a gpio-restart
+ * node driving the SoC/POR reset line instead of relying only on the WDT.
+ */
 
 &snand {
 	status = "okay";
@@ -92,10 +162,8 @@
 				reg = <0x2b80000 0x800000>;
 			};
 
-			/* bank B root: one big rootfs partition. The squashfs image sits at
-			 * its head, the kernel auto-creates "rootfs_data" from the tail and
-			 * OpenWrt formats/mounts it as the writable ext4 overlay.
-			 */
+			/* bank B root: squashfs at head, kernel auto-creates
+			 * rootfs_data from the tail as ext4 writable overlay. */
 			partition@3380000 {
 				label = "rootfs";
 				reg = <0x3380000 0x1780000>;
@@ -117,8 +185,8 @@
 };
 
 &mdio_ctrl {
-	/* The RTL9607C has five internal GPHYs (mdio 0..4).  The four copper
-	 * LAN jacks are PHY/port 1..4; PHY0 exists but has no jack wired to it.
+	/* Five internal GPHYs (mdio 0..4). Four copper LAN jacks are PHY/port
+	 * 1..4; PHY0 exists but has no jack wired to it.
 	 */
 	PHY_C22(1, 1)
 	PHY_C22(2, 2)
@@ -128,9 +196,8 @@
 
 &switch0 {
 	ethernet-ports {
-		/* Jack order on the panel is the reverse of the PHY order:
-		 * "1-千兆" (rightmost, gigabit PHY) is port 4, then 2/3/4-百兆
-		 * are ports 3/2/1.  Name the netdevs after the silkscreen.
+		/* Panel order is reverse of PHY order: "1-千兆" (rightmost,
+		 * gigabit) is port 4, then 2/3/4-百兆 are ports 3/2/1.
 		 */
 		SWITCH_PORT(4, 1, internal)
 		SWITCH_PORT(3, 2, internal)
@@ -139,48 +206,30 @@
 	};
 };
 
-/* usb-hcd: On-chip USB 2.0 host: EHCI + OHCI share one interrupt line.
- * Addresses from the stock firmware boot log:
- *   rtl86xx-ehci rtl86xx-ehci.1: irq 33, io mem 0x18021200
- *   rtl86xx-ohci rtl86xx-ohci.1: irq 33, io mem 0x18020200
- * The vendor kernel prints virtual irq numbers with a +9 offset from the GIC
- * hwirq (stock uart 39 -> hwirq 30, eth0 52 -> 43, IPI 76 -> 67), so irq 33 is
- * hwirq 24. This DT binding numbers shared lines from 0 and the driver adds
- * the 7 local lines, hence GIC_SHARED 17.
+/* On-chip USB 2.0 host: EHCI + OHCI share one interrupt line.
+ * Stock virtual irq 33 -> GIC hwirq 24 -> GIC_SHARED 17 (7 local lines).
  */
 / {
 	usb_ohci: usb@18020200 {
 		compatible = "generic-ohci";
 		reg = <0x18020200 0x100>;
-
 		interrupt-parent = <&gic>;
 		interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>;
-
 		status = "okay";
 	};
 
 	usb_ehci: usb@18021200 {
 		compatible = "generic-ehci";
 		reg = <0x18021200 0x100>;
-
 		interrupt-parent = <&gic>;
 		interrupts = <GIC_SHARED 17 IRQ_TYPE_LEVEL_HIGH>;
-
 		status = "okay";
 	};
 };
 
+/* On-board PCIe WiFi is intentionally disabled (user requirement: no WiFi). */
 &pcie0 {
-	/* On-board RTL8192ER 2.4G WiFi is on PCIe port0 (stock: reset GPIO 40,
-	 * base_addr 0xba000000, "Port0 Link@2.5GHz"). Try bringing it up. */
-	status = "okay";
-};
-
-/* Stock firmware links at 2.5GHz (PCIe gen1). Use the gen1x1 PHY config
- * instead of the dtsi default gen2x1: different mdio_reset/disable lanes
- * (bit21/bit14 vs bit24/bit15). */
-&pcie0_phy {
-	compatible = "realtek,rtl9607c-revB-gen1x1-pcie-phy";
+	status = "disabled";
 };
 
 &pcie1 {

@@ -1,0 +1,21 @@
+#!/bin/sh
+# PT952G WWAN: USB dongle (rndis_host / cdc_ether / cdc_ncm / qmi) as WAN.
+#
+# Root cause fixed here (golden v30 finding): some RNDIS dongles reset
+# themselves ~3s after enumeration unless the host opens() the interface.
+# Keeping a netifd `proto dhcp` interface on the USB netdev satisfies that
+# and gives us the WAN uplink. Hotplug (10-wwan) creates this dynamically.
+#
+# Create a wan6-style DHCP client interface template; hotplug binds it to the
+# actual USB netdev name (eth1 / usb0 / wwan0) when the dongle appears.
+
+# Base WAN interface (dhcp). Hotplug sets device= to the dongle netdev.
+uci -q delete network.wwan
+uci set network.wwan='interface'
+uci set network.wwan.proto='dhcp'
+uci set network.wwan.defaultroute='1'
+uci set network.wwan.metric='10'
+uci set network.wwan.peerdns='1'
+uci commit network
+
+exit 0

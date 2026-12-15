@@ -167,11 +167,13 @@ static int otto_wdt_restart(struct watchdog_device *wdev, unsigned long reboot_m
 	u32 reset_mode;
 	u32 v;
 
-	disable_irq(ctrl->irq_phase1);
+	/* PT952G: restart runs in atomic context; disable_irq() may sleep. */
+	disable_irq_nosync(ctrl->irq_phase1);
 
 	/* PT952G: always use SoC hardware reset. The SOFTWARE/CPU modes do not
 	 * reset the whole chip on this board -> busybox reboot() ends in
 	 * "Reboot failed -- System halted" and requires a power cycle.
+	 * Combined with reboot=cold in bootargs this gives a real SoC reset.
 	 */
 	reset_mode = OTTO_WDT_MODE_SOC;
 

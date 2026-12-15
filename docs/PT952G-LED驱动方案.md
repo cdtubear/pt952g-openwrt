@@ -1,8 +1,14 @@
 # PT952G LED 驱动方案与进度
 
 > 生成：2026-12-15 05:20
-> **最后更新：2026-12-15 21:20（确定诊断方案 + 启用 CONFIG_DEVMEM + 待抓寄存器）**
-> 结论：**硬件可行，寄存器配置尚未抓到**；当前 `/sys/class/leds/` 为空。已选定"烧写时带诊断抓寄存器"路径，待一次烧写后确定配置再写正式驱动。
+> **最后更新：2026-12-16 02:50（新方案：重装 OpenWrt 精简版，gpio-leds 路径）**
+> 结论：用户新需求含 LED。基于上游 `pinctrl-rtl9607c.c` 源码（权威）确认了 LED/GPIO 复用机制——**gpio-leds 可行**：DTS 不声明 pledN 功能组时，gpio-leds request GPIO 会自动置 IO_GPIO_EN(0x38) 把引脚切到 GPIO 模式。唯一缺口：**GPIO 引脚↔面板灯的对应映射从未抓到**（须一次原厂对照或实机逐个验证）。
+
+## 🔴 2026-12-16 新方案要点（覆盖下面旧的诊断方案）
+- 用户放弃原厂逆向抓寄存器（历史上多次抓数全空），改为在新编译的 OpenWrt 精简版里做 LED。
+- 路径：DTS 加 `gpio-leds` 节点（不配 pledN 功能组）+ `CONFIG_LEDS_GPIO=y`（已在 config）+ `kmod-ledtrig-netdev`（已在 device.mk）。
+- 引脚映射（来自 pinctrl 源码，仅表示"哪些 pin 支持 LED"，非面板对应）：pled0=GPIO6, pled1=7, pled2=8, pled3=9, pled4=10, pled5=12, pled8=15, pled9=16, pled13=20, pled14=21, pled15=32, pled16=33, pled17=35。
+- ⚠️ **待定**：具体哪个 GPIO 接电源/LAN1-4/internet 灯需要实机确认。当前先配置一个最小集（电源灯 + 4 LAN 灯），映射为最可能的推断，需实机验证后修正。
 
 ---
 

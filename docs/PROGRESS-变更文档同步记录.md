@@ -1,5 +1,25 @@
 # PT952G 变更—文档同步台账
 
+## 🟢 新方案：GitHub Actions 云端编译精简版（2026-12-16 02:50）
+
+> 用户新需求：不本机编译，走 GitHub Actions；功能集 = USB 随身 WiFi 上网 + 4 LAN 路由 + LED + 原厂按键；**放弃板载 WiFi**；修好 sysupgrade；reboot 要真重启。
+
+**本轮代码变更（全部已落地，待 Actions 编译验证）**：
+| 文件 | 变更 |
+|---|---|
+| `.github/workflows/build.yml` | 重写：拉 OpenWrt → `apply_all.sh` 打全套补丁 → 编译 → artifact。加编译后校验（sysupgrade 注入/WDT config 必须存在）。去 WiFi。 |
+| `rtl960x/patch_scripts/apply_all.sh`（新） | 一次性应用：DTS/device.mk/config.seed、files-6.18 驱动覆盖、内核 827/828/830 patch、config-6.18 替换、fstools ext4 patch、sysupgrade 注入、rootfs files 覆盖。删除失败的 PCIe 驱动。 |
+| `rtl960x/patch_scripts/inject_sysupgrade.py`（新） | **sysupgrade 核心修复**：PT952G 是 raw-MTD（k1/rootfs 独立分区，非 UBI），注入 `pt952g_do_upgrade()` 用 `tar xOf | mtd write k1/rootfs` + `fw_setenv sw_commit=0/sw_tryactive=1`，替代错误的 `nand_do_upgrade`。已本地测试注入逻辑正确。 |
+| 删除 `900-sysupgrade.patch` / `835-wdt.patch` | 旧 900 补丁路径带 `srv/openwrt/` 前缀从未生效；835 修复已内嵌在 files 的 watchdog.c，双重改同一文件会冲突。 |
+| `rtl960x/rtl9603_yhtc_pt952g.dts` | 去 PCIe/WiFi（pcie0/pcie1 disabled）；bootargs 加 `reboot=cold`；加 gpio-leds（power + LAN1-4，映射基于 pinctrl 源码推断，需实机验证）；保留 GPIO 复位键。 |
+| `files-6.18/.../realtek_otto_wdt.c` | `disable_irq`→`disable_irq_nosync`（restart 原子上下文）；保留 SOC reset + REGMAP_ENDIAN_BIG。上游 watchdog@3260 节点已 enable + reset-mode=soc，配合 reboot=cold 实现真硬件复位。 |
+| `device.mk` | DEVICE_PACKAGES 加 `kmod-ledtrig-netdev/usbdev/timer`、`uboot-envtools`（sysupgrade 的 fw_setenv 需要）。 |
+| `files/etc/uci-defaults/{97-wwan,98-leds,99-init}`、`files/etc/hotplug.d/usb/10-wwan`（新/改） | 重建丢失的 WWAN 脚本（RNDIS 3 秒 open 修复：hotplug 自动 ifup）、LED netdev trigger、精简 LAN/DHCP 初始化。 |
+
+**待验证**：Actions 云端编译是否通过；LED 引脚↔面板灯映射需实机确认。
+
+---
+
 ## 📥 后续：文件取回 + 黄金版重建可行性评估（2026-12-16 02:42）
 
 - **文件取回**：清空回收站后，从 GitHub `a46b806` 重新克隆回 `D:\project\laipu\pt952g-openwrt`（53 文件、14 文档齐全）。`_backup`/`_build`/`_deploy` 不在 git 里，不可取回。
