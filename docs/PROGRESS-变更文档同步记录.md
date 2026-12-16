@@ -2,12 +2,12 @@
 
 ## 密码策略与 sysupgrade 保留配置（2026-12-16 15:00，用户决定）
 
-- **密码最终 = `password`**（用户先要空密码，后改为要 password 能登网页）：
-  - 设备本机 `login` 实测 `root` / `password` 认证成功进入 shell（verify_login_robust.ps1）
-  - hash 由设备原生 passwd 生成（SHA-256 `$5$7ujyzBwcP5BGG.BT$...`），已固化到 `files/etc/shadow`（lastchg=0）
-  - curl/paramiko 认证失败是客户端与老 dropbear(2011.12) 的兼容问题，**不是密码错**——以设备本机 login 为准
-  - SSH 快路径改用 none/公钥（setup_ssh_key.py）不作为密码验证依据
-  - sysupgrade 保留配置时保留设备 shadow（已是 password）；全新刷机由 files/etc/shadow 固化
+- **密码最终 = `password`，网页登录已确认成功**（2026-12-16 15:20）：
+  - **网页 curl 验证**：`POST luci_username=root&luci_password=password` → HTTP 302 登录成功；跟随重定向 → `<title>OpenWrt | 概览</title>` + 状态菜单，登录框消失
+  - 用户此前在网页登录失败的两个原因：① curl/脚本 POST 漏了 `luci_username` 字段（LuCI 需要两个字段一起提交）② shadow 的 root 行字段错位（被写成 8 段 `user:hash:20803:99999:7:::`，min/max 错位）
+  - **已修 shadow 字段**：`root:$5$pt952gx$CPMe.ba7rSuSKf5y9jyfCot185/3eT.IkOajldIuoEA:0:0:99999:7:::`（标准 9 字段）
+  - hash 用 Perl crypt 独立验证 `MATCH: YES`（`$5$pt952gx...` = password）；已固化到 `files/etc/shadow`
+  - 登录要点：**用户名 root + 密码 password，两个框都填**
 - **sysupgrade 默认改为保留配置**（修正之前用 `-n` 导致密码/主题/SSH 公钥丢失）：
   - `sysupgrade_ssh.py` 默认不带 `-n`（等同 LuCI "Keep settings" 勾选）；加 `--no-config` 才清空
   - 网页 sysupgrade 页面也有"保留配置"勾选框，默认勾选
