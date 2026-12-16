@@ -1,0 +1,28 @@
+#!/bin/sh
+# Net-device hotplug fallback for the USB 5G/RNDIS dongle.
+# The usb-class hotplug may fire before the netdev (usb0) exists, so also
+# bind on the net "add" event, which guarantees $DEVNAME is the real netdev.
+# Bringing the interface up promptly also satisfies the "open within ~3s"
+# requirement of RNDIS dongles (they self-reset if never opened).
+
+[ "$ACTION" = "add" ] || [ "$ACTION" = "remove" ] || exit 0
+[ -n "$DEVNAME" ] || exit 0
+
+# Only USB WWAN-style netdevs; never touch LAN/bridge/switch.
+case "$DEVNAME" in
+usb*|wwan*|eth1) ;;
+*) exit 0 ;;
+esac
+
+if [ "$ACTION" = "add" ]; then
+    uci set network.wwan.device="$DEVNAME"
+    uci commit network
+    ifup wwan >/dev/null 2>&1 &
+    logger -t pt952g-wwan "net add: WWAN bound to $DEVNAME"
+else
+    uci -q delete network.wwan.device
+    uci commit network
+    ifdown wwan >/dev/null 2>&1
+    logger -t pt952g-wwan "net remove: WWAN detached from $DEVNAME"
+fi
+exit 0
