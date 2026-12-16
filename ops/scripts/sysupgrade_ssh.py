@@ -87,13 +87,36 @@ def main():
 
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    # Prefer public-key auth (deployed by setup_ssh_key.py); fall back to password.
+    # Try several auth methods in turn (this old dropbear is picky about
+    # auth handshake; a single connect() with pkey+password can fail even
+    # when one of them alone works).
     pkey = None
     if os.path.exists(KEY_PATH):
-        pkey = paramiko.RSAKey.from_private_key_file(KEY_PATH)
-    client.connect(args.host, port=args.port, username=args.user,
-                   password=args.password or None, pkey=pkey,
-                   allow_agent=False, look_for_keys=False, timeout=10)
+        try:
+            pkey = paramiko.RSAKey.from_private_key_file(KEY_PATH)
+        except Exception:
+            pkey = None
+    attempts = []
+    if args.password:
+        attempts.append(('password', dict(password=args.password, pkey=None)))
+    if pkey:
+        attempts.append(('pubkey', dict(password=None, pkey=pkey)))
+    attempts.append(('none/blank', dict(password='', pkey=None)))
+
+    connected = False
+    last_err = None
+    for label, kw in attempts:
+        try:
+            client.connect(args.host, port=args.port, username=args.user,
+                           allow_agent=False, look_for_keys=False, timeout=10, **kw)
+            print(f'ssh auth via {label}')
+            connected = True
+            break
+        except Exception as e:
+            last_err = e
+    if not connected:
+        print('ERROR: SSH auth failed with all methods:', repr(last_err), file=sys.stderr)
+        return 1
 
     rc, out, err = exec_cmd(client, 'cat /etc/openwrt_release 2>/dev/null | head -5; uname -r')
     print('device:', out.strip())
