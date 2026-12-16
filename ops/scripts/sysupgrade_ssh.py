@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
 PT952G 快路径升级（OpenWrt 已运行、reboot 已修好时首选）：
-    python sysupgrade_ssh.py <sysupgrade.bin> [--host 192.168.1.1] [--password '']
+    python sysupgrade_ssh.py <sysupgrade.bin> [--host 192.168.1.1] [--no-config]
+
+By default configuration is KEPT (matches LuCI "Keep settings" checked).
+Pass --no-config only for a clean install (clears password/SSH keys/theme).
 
 流程：
   1. paramiko SSH 登录 OpenWrt
@@ -73,7 +76,9 @@ def main():
     ap.add_argument('--port', type=int, default=22)
     ap.add_argument('--user', default='root')
     ap.add_argument('--password', default='')
-    ap.add_argument('--keep-config', action='store_true')
+    # Keep configuration by default (matches LuCI "Keep settings" checkbox).
+    # Use --no-config only for a clean install / when changing config format.
+    ap.add_argument('--no-config', action='store_true')
     ap.add_argument('--timeout', type=int, default=180)
     args = ap.parse_args()
 
@@ -105,7 +110,7 @@ def main():
         print('ERROR: md5 mismatch after upload', file=sys.stderr)
         return 1
 
-    flags = '' if args.keep_config else '-n'
+    flags = '-n' if args.no_config else ''
     print(f'running sysupgrade {flags} /tmp/fw.bin ...')
     try:
         rc, out, err = exec_cmd(client, f'sysupgrade {flags} /tmp/fw.bin', timeout=60)
