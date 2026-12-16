@@ -1,0 +1,13 @@
+#!/bin/sh
+# PT952G: make Material the default LuCI theme (registers material-dark/light too).
+# Runs after 30_luci-theme-material (which registers the theme paths).
+[ -f /usr/share/luci/menu.d/luci-base.json ] || true
+
+# Select Material as the active theme + matching resource base.
+uci -q get luci.main >/dev/null || uci set luci.main='core'
+uci set luci.main.theme='Material'
+uci set luci.main.mediaurlbase='/luci-static/material'
+# Force Simplified Chinese as default language (zh_Hans compiled in config.seed).
+uci set luci.main.lang='zh_cn'
+uci commit luci
+exit 0

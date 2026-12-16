@@ -12,7 +12,8 @@ echo "== apply_all: OpenWrt=$OW repo=$REPO =="
 # --- 1. Board DTS, device definition, config seed -------------------------
 cp "$REPO/rtl960x/rtl9603_yhtc_pt952g.dts" "$KDIR/dts/"
 cat "$REPO/rtl960x/device.mk" >> "$KDIR/image/rtl960x.mk"
-cat "$REPO/rtl960x/config.seed" > "$OW/.config"
+# strip CR so kconfig/defconfig parse every symbol (seed may be CRLF on Windows)
+tr -d '\r' < "$REPO/rtl960x/config.seed" > "$OW/.config"
 
 # --- 2. files-6.18 overlay (drivers compiled into kernel) -----------------
 # These are copied into target/linux/realtek/files-6.18/ and get overlaid into
@@ -63,6 +64,9 @@ done
 # ("target/linux failed to build"). Instead keep upstream's config as the base
 # and append only the delta symbols the PT952G overlay actually needs.
 CFGFILE="$KDIR/rtl960x/config-6.18"
+# Normalize line endings: target config may be CRLF; a trailing CR makes
+# kconfig treat e.g. "CONFIG_KEYBOARD_GPIO=y\r" as an unknown symbol.
+tr -d '\r' < "$CFGFILE" > "${CFGFILE}.lf" && mv "${CFGFILE}.lf" "$CFGFILE"
 append_cfg() {
   local sym="$1"
   if grep -qE "^#? *${sym}(=|$)" "$CFGFILE"; then
@@ -78,8 +82,12 @@ for s in CONFIG_EXT4_FS CONFIG_EXT4_FS_POSIX_ACL CONFIG_EXT4_FS_SECURITY \
          CONFIG_JBD2 CONFIG_MBCACHE CONFIG_CRC16; do append_cfg "$s"; done
 # watchdog-based real hardware reboot
 for s in CONFIG_REALTEK_OTTO_WDT CONFIG_WATCHDOG_CORE; do append_cfg "$s"; done
-# GPIO LEDs + reset button + serial console
-for s in CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
+# GPIO LEDs + reset button + serial console.
+# NOTE: CONFIG_KEYBOARD_GPIO sits inside `if INPUT_KEYBOARD` and depends on
+# CONFIG_GPIOLIB. This kernel's target config shipped only GPIOLIB_LEGACY=y
+# and no INPUT_KEYBOARD, so gpio-keys was silently dropped by Kconfig (no
+# reset key input device). All three parents must be enabled.
+for s in CONFIG_GPIOLIB CONFIG_INPUT_KEYBOARD CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
 
 disable_cfg() {
   local sym="$1"
