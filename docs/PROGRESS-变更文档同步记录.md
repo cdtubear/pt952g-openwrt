@@ -1,5 +1,34 @@
 # PT952G 变更—文档同步台账
 
+## ✅ 当前设备状态快照（2026-12-16 16:40，实机 SSH 核对）
+
+> 这一节是权威现状——下方历史章节记录过程，若与此节冲突以此节为准。
+
+| 项 | 当前实际值 |
+|---|---|
+| 固件 | OpenWrt SNAPSHOT r0-58b362c，内核 6.18.67（编译器 GCC 15.3.0）|
+| 主题/语言 | **Argon** / **zh_cn**（简体中文）|
+| 时区 | `timezone=CST-8`（北京时间），`zonename` 已删除（避免浏览器 Intl RangeError）|
+| LAN | switch.1 = 192.168.1.1/24，4 口（lan1~lan4）全 Link Up 1Gbps + forwarding |
+| LAN DHCP | 开（192.168.1.100~249），PC 自动获取 192.168.1.172 |
+| 启动槽位 | **trial boot 保护**：`sw_commit=0 / sw_tryactive=1`（启动失败看门狗自动回原厂 bank A，不需断电）|
+| 5G 棒 | Unisoc USB 5G 棒，rndis_host → usb0，DHCP 192.168.9.2/24（**棒本身未连公网**：ping 网关通、ping 公网丢包、DNS SERVFAIL，需 SIM/信号侧解决）|
+| 5G 管理页 | 网络菜单 → "5G 随身 WiFi"，tab 切换（80/9527），socat 8080→9.1:80、9528→9.1:9527，iframe 高度 `calc(100vh-210px)` 拉满 |
+| Web 登录 | root / password（网页 curl 登录 302 验证通过）|
+| SSH | root / password（paramiko 单方式认证可用；sysupgrade_ssh.py 多方式回退已修）|
+| reboot | ✅ 真硬件 SOC reset，无 System halted |
+| sysupgrade | ✅ 保留配置可用（SSH 上传→md5 校验→刷写→正常重启），命令行默认保留；`--no-config` 才清空 |
+| 备份 | 原厂 8 分区 `ops/backup/stock-20261216/`（md5 校验）；当前稳定版固件 `ops/build/` |
+| 未做 | 板载 WiFi（RTL8192ER PCIe）——历史打通但软重启挂死，准备适配；CPU 调频（硬件不支持）|
+
+### 本轮对齐修正（16:40）
+- 5G 面板 iframe 高度从固定 560px 改为 `calc(100vh - 210px);min-height:600px`（tab 切换版）
+- 修时区：设备上曾被改成 `timezone='CST-8\'` + `zonename='UTC'`（非本意）→ 改回 `CST-8` 且删 zonename
+- 修启动槽位：设备上曾被提交成 `sw_commit=1/sw_tryactive=2`（失去回退保护）→ 改回 trial boot `0/1`
+- 重新绑定 5G：usb0 DOWN + wwan 未绑 → `uci set network.wwan.device=usb0; ifup wwan` 恢复 192.168.9.2
+
+---
+
 ## Argon 主题 + 5G 管理菜单 + sysupgrade 认证修复（2026-12-16 16:10）
 
 ### 主题：Argon（唯一用户可见主题）

@@ -1,0 +1,2 @@
+ebd69432c951fea7a3ee626ec84a1907 *ops/stable-backup/20261216/openwrt-realtek-rtl960x-yhtc_pt952g-initramfs-kernel.bin
+89bc031f75e3f551b86f408e6a89e1f7 *ops/stable-backup/20261216/openwrt-realtek-rtl960x-yhtc_pt952g-squashfs-sysupgrade.bin

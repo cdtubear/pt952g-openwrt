@@ -48,7 +48,7 @@ return view.extend({
 			tabs.appendChild(btn);
 
 			frames[p.id] = E('iframe', {
-				'style': 'width:100%;height:560px;border:1px solid #ccc;border-radius:6px;background:#fff',
+				'style': 'width:100%;height:calc(100vh - 210px);min-height:600px;border:1px solid #ccc;border-radius:6px;background:#fff',
 				'loading': 'lazy'
 			});
 			const pane = E('div', {
