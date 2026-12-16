@@ -371,3 +371,10 @@ pcie_misc 0x504=41bf2000
 | `docs/pt952g-openwrt-feasibility.md` | 可行性评估快照 | 2026-12-14 20:57（历史快照） |
 | `docs/legacy-en7526fu-bringup.md` | 历史误判文档，勿参考 | 2026-12-14 20:56（归档） |
 | `docs/原厂寄存器对照操作流程.md` | 原厂寄存器对照流程 | 2026-12-15 04:52（本轮未涉及） |
+
+### 本地编译产出的固件（2026-12-16 09:57）
+- `ops/build/openwrt-realtek-rtl960x-yhtc_pt952g-squashfs-sysupgrade.bin`（6.5MB）
+- `ops/build/openwrt-realtek-rtl960x-yhtc_pt952g-initramfs-kernel.bin`（6.2MB）
+- split 结果：kernel.bin 3.7MB（uImage `27 05 19 56`）、root.bin 3.0MB（squashfs）
+- 镜像内确认：`/lib/upgrade/platform.sh` 含 `pt952g_do_upgrade` 注入（env: sw_commit=1 / sw_tryactive=2）
+- 另修：删除仓库里过时的 `rtl960x_dsa.c` overlay（2874 行差异，旧版用 priv->page 与 upstream 新 dsa.h 不匹配），改由 upstream 新 DSA 生效（与之前实验 13-fix-dsa-upstream.sh 一致）
