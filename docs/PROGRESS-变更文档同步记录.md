@@ -1,5 +1,32 @@
 # PT952G 变更—文档同步台账
 
+## ✅ 里程碑：reboot + sysupgrade + DHCP + 4LAN 全部实机验证通过（2026-12-16 14:30）
+
+### 用户优先级 P2/P3 完成
+- **P2 reboot 真硬件重启 ✅**：OpenWrt shell 执行 `reboot` → `reboot: Restarting system`（无 System halted）→ U-Boot → Linux → OpenWrt。已多次验证。
+- **P3 sysupgrade 真刷机 ✅**（`ops/logs/sysupgrade_boot.log`）：
+  - SSH 快路径上传固件（`cat > /tmp/fw.bin`，md5 `5adf5caa…` 一致）→ `sysupgrade -n /tmp/fw.bin`
+  - `upgrade: Rebooting system...` → 真硬件重启 → U-Boot → `Mounted root (squashfs) on 31:7`（**rootfs 没写坏，无 "no squashfs found" 循环**）→ procd init → 4 LAN 全 up
+  - 彻底解决历史"sysupgrade 写坏 rootfs 无限重启"问题（根因：旧的 raw-MTD 布局被错误当 UBI 处理；已改为 `tar xOf | mtd write` 注入 + 正确 U-Boot 槽位）
+
+### 网络 DHCP 根因修复（用户指出：不能用静态 IP 掩盖问题）
+- **真正的根因**（`ifstatus lan` 显示 `INVALID_NETMASK`）：
+  1. `network.lan` 用 `ipaddr`+`netmask` 分开写 → netifd 报 INVALID_NETMASK，switch.1 拿不到 IP
+  2. `dhcp.lan` 写死 `dhcpv4 disabled` → DHCP 服务器没开 → PC 落到 169.254 APIPA
+- **修复**：`files/etc/config/network` 改 CIDR `list ipaddr '192.168.1.1/24'`；`files/etc/config/dhcp` 改 `ignore 0 / dhcpv4 server`；`99-init` 不再写 netmask
+- **验证**：PC 以太网口 DHCP 自动获取 192.168.1.172，ping 设备 1ms 零丢包（**无需静态 IP**）。已随 sysupgrade 固化进新固件并复验。
+
+### SSH 快路径打通
+- dropbear 密码认证在此 musl 上反复失败（crypt hash 不兼容）→ 改用**公钥认证**：`setup_ssh_key.py` 通过串口部署 RSA 公钥，`SSH_KEY_AUTH SUCCESS`
+- `sysupgrade_ssh.py` 已支持密钥认证；公钥固化到 `files/etc/dropbear/authorized_keys`（sysupgrade -n 后需重新部署，因 -n 清空 overlay）
+- sysupgrade 全流程耗时仅约 1 分钟（SSH 流式传输 vs 串口 YMODEM 20 分钟）
+
+### 待验证（P4）
+- USB 4G 棒上网、LED 灯、复位键
+- jffs2 overlay tmpfs（配置持久化）——注意 sysupgrade -n 会清空配置，属预期
+
+---
+
 ## ✅ 里程碑：4 个 LAN 口全部修复（2026-12-16 14:05）
 
 ### 根因与修复（board 实机 boot8 验证）
