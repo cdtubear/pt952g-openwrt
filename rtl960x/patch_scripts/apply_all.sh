@@ -24,20 +24,31 @@ cp -a "$REPO/rtl960x/patches/kernel-6.18/files-6.18/." "$KDIR/files-6.18/"
 rm -f "$KDIR/files-6.18/drivers/phy/realtek/phy-rtk-pcie.c"
 rm -f "$KDIR/files-6.18/drivers/pci/controller/pcie-realtek.c"
 
+# Our files-6.18/drivers/watchdog/realtek_otto_wdt.c overlay already contains
+# the upstream v7.x otto-wdt changes (PHASE2 underflow fix, clock enable,
+# regmap API) PLUS the PT952G fixes (REGMAP_ENDIAN_BIG, SOC reset, nosync).
+# The files overlay is copied BEFORE patches are applied, so those upstream
+# patches would fail to apply -> drop them from the target patch set.
+rm -f "$KDIR"/patches-6.18/034-01-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/034-02-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/035-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/038-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/034-01-v7.2-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/034-02-v7.2-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/035-v7.3-watchdog-realtek-otto-*.patch \
+      "$KDIR"/patches-6.18/038-v7.4-watchdog-realtek_otto-*.patch
+
 # --- 3. kernel patches (patches-6.18) ------------------------------------
 mkdir -p "$KDIR/patches-6.18"
 for p in "$REPO"/rtl960x/patches/kernel-6.18/patches-6.18/*.patch; do
 	[ -f "$p" ] || continue
 	cp "$p" "$KDIR/patches-6.18/"
 done
-# 827/828/830 modify generic kernel files (arch/mips, drivers/reset, mtd/nand)
-# -> they belong to generic patches, not target patches. Copy to both so the
-# build picks them up regardless of upstream layout.
+# 827/828/830/831 modify generic kernel files (arch/mips, drivers/reset,
+# drivers/mtd/nand, drivers/spi/nand) -> they belong to generic patches, not
+# target patches. Copy to both so the build picks them up regardless of layout.
 mkdir -p "$OW/target/linux/generic/hack-6.18"
-for p in \
-	"$REPO/rtl960x/patches/kernel-6.18/827-mips-rtl960x-enable-swap-io-space.patch" \
-	"$REPO/rtl960x/patches/kernel-6.18/828-reset-simple-use-raw-accessors.patch" \
-	"$REPO/rtl960x/patches/kernel-6.18/830-mtd-nand-ecc-realtek-regmap-big-endian.patch"; do
+for p in "$REPO"/rtl960x/patches/kernel-6.18/*.patch; do
 	[ -f "$p" ] || continue
 	cp "$p" "$OW/target/linux/generic/hack-6.18/" || true
 done
@@ -94,6 +105,6 @@ python3 "$REPO/rtl960x/patch_scripts/inject_sysupgrade.py" \
 # OpenWrt merges <source-root>/files/ into the target rootfs. Copy ours there.
 mkdir -p "$OW/files"
 cp -a "$REPO/files/." "$OW/files/"
-chmod +x "$OW/files/etc/uci-defaults/"* "$OW/files/etc/hotplug.d/usb/"* 2>/dev/null || true
+chmod +x "$OW/files/etc/uci-defaults/"* "$OW/files/etc/hotplug.d/usb/"* "$OW/files/etc/init.d/"* 2>/dev/null || true
 
 echo "== apply_all: done =="

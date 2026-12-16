@@ -38,15 +38,24 @@ def main():
         if not board_dir:
             print('ERROR: no sysupgrade-<board>/ dir in', src, file=sys.stderr)
             return 1
+        PAD = 65536  # 64K: multiple of NAND page (2048) and busybox cat buffer
         for key in ('kernel', 'root'):
             member = tf.getmember(f'{board_dir}/{key}')
             dst = os.path.join(outdir, f'{key}.bin')
+            size = 0
             with tf.extractfile(member) as fi, open(dst, 'wb') as fo:
                 while True:
                     b = fi.read(1 << 20)
                     if not b:
                         break
                     fo.write(b)
+                    size += len(b)
+                # Pad with 0xFF so mtdchar write is NAND-page aligned; the
+                # stock system has no mtd tool, plain `cat > /dev/mtdN` fails
+                # with "attempt to write non page aligned data" otherwise.
+                rem = size % PAD
+                if rem:
+                    fo.write(b'\xff' * (PAD - rem))
             wanted[key] = (dst, os.path.getsize(dst), md5(dst))
     for key, (dst, size, digest) in wanted.items():
         print(f'{key}.bin  {size} bytes  md5={digest}')

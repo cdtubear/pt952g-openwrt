@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$Sysupgrade,
     [string]$Port = 'COM16',
     [string]$PcIP = '192.168.1.2',
@@ -13,7 +13,8 @@ param(
 #   - 只写银行 B：k1=/dev/mtd6，rootfs=/dev/mtd7；绝对不碰银行 A(k0/r0/原厂)
 #   - 设备当前是原厂系统在线（串口登录 CUAdmin/CUAdmin）
 #   - 传输走 HTTP（wget，快），不依赖串口带宽
-#   - 写完后设置 U-Boot 槽位 sw_commit=1 + sw_tryactive=2 → 断电/reboot 进 OpenWrt
+#   - 写完后设置 U-Boot 试验启动槽位 sw_commit=0 + sw_tryactive=1：
+#     U-Boot 启用看门狗后引导 bank B；若起不来看门狗复位 -> 自动回原厂 bank A
 #   - 后续升级（OpenWrt 已跑起来，reboot 已修好）走 SSH+sysupgrade（快路径）：
 #       ops/scripts/sysupgrade_ssh.py
 # ============================================================================
@@ -36,8 +37,10 @@ if ($LASTEXITCODE -ne 0) { throw "split_sysupgrade failed" }
 function Md5($p) { (Get-FileHash -LiteralPath $p -Algorithm MD5).Hash.ToLower() }
 $kMd5 = Md5 (Join-Path $work 'kernel.bin')
 $rMd5 = Md5 (Join-Path $work 'root.bin')
-Say "kernel.bin md5=$kMd5"
-Say "root.bin   md5=$rMd5"
+$kSize = (Get-Item -LiteralPath (Join-Path $work 'kernel.bin')).Length
+$rSize = (Get-Item -LiteralPath (Join-Path $work 'root.bin')).Length
+Say "kernel.bin md5=$kMd5 size=$kSize"
+Say "root.bin   md5=$rMd5 size=$rSize"
 
 # ---- 2. 起 HTTP 服务（PC 侧 192.168.1.2:8000） -------------------------
 $srv = Start-Process -FilePath 'python' -ArgumentList @(
@@ -45,16 +48,16 @@ $srv = Start-Process -FilePath 'python' -ArgumentList @(
 ) -WindowStyle Hidden -PassThru
 Say "http server pid=$($srv.Id) port=$HttpPort dir=$work"
 Start-Sleep -Milliseconds 1200
+# 确认服务起来：用 TcpClient 简单探测（PS5.1 的 Invoke-WebRequest 会卡）
+$ok = $false
 try {
-    $probe = Invoke-WebRequest -Uri "http://192.168.1.1:9/" -TimeoutSec 1 -ErrorAction Stop
+    $tc = New-Object System.Net.Sockets.TcpClient
+    $ar = $tc.BeginConnect('127.0.0.1', $HttpPort, $null, $null)
+    if ($ar.AsyncWaitHandle.WaitOne(2000)) { $tc.EndConnect($ar); $ok = $true }
+    $tc.Close()
 } catch { }
-# 确认服务起来（从本机访问 127.0.0.1）
-try {
-    $null = Invoke-WebRequest -Uri "http://127.0.0.1:$HttpPort/kernel.bin" -Method Head -TimeoutSec 3
-    Say "http server reachable on 127.0.0.1:$HttpPort"
-} catch {
-    Say "WARN: http server self-check failed: $($_.Exception.Message)"
-}
+if ($ok) { Say "http server reachable on 127.0.0.1:$HttpPort" }
+else { Say "WARN: http server self-check failed (port $HttpPort)" }
 
 # ---- 3. 串口登录原厂 ------------------------------------------------
 $m = New-Object System.IO.Ports.SerialPort $Port, 115200, 'None', 8, 'One'
@@ -149,7 +152,7 @@ try {
     $o = SendCmd "cat /tmp/k1.bin > /dev/mtd6" 120
     Say ($o.Trim())
 
-    $o = SendCmd "sync; md5sum /dev/mtd6" 60
+    $o = SendCmd "sync; head -c $kSize /dev/mtd6 | md5sum" 60
     Say ($o.Trim())
     if ($o -notmatch [regex]::Escape($kMd5)) { throw "mtd6 md5 mismatch after write (expect $kMd5)" }
     Say "mtd6 (k1) written & verified OK"
@@ -171,19 +174,27 @@ try {
     $o = SendCmd "cat /tmp/root.bin > /dev/mtd7" 180
     Say ($o.Trim())
 
-    $o = SendCmd "sync; md5sum /dev/mtd7" 90
+    $o = SendCmd "sync; head -c $rSize /dev/mtd7 | md5sum" 90
     Say ($o.Trim())
     if ($o -notmatch [regex]::Escape($rMd5)) { throw "mtd7 md5 mismatch after write (expect $rMd5)" }
     Say "mtd7 (rootfs) written & verified OK"
 
-    # ---- 7. U-Boot 槽位 ---------------------------------------------------
+    # ---- 7. U-Boot 槽位（trial boot：失败自动回原厂） ---------------------
+    # sw_commit=0 + sw_tryactive=1:
+    #   U-Boot bootcmd sees sw_tryactive!=2 -> boot_by_tryactive:
+    #     setenv sw_tryactive 2; setenv sw_active 1; saveenv;
+    #     run en_wdt (arms SoC watchdog); run b1 (boot bank B)
+    #   - If bank B boots OK, OpenWrt's /etc/init.d/pt952g-bootenv sets
+    #     sw_tryactive=1 again (so every boot stays a protected trial boot).
+    #   - If bank B fails/panics: watchdog (or restart handler) resets the
+    #     board -> U-Boot boot_by_commit -> sw_commit=0 -> boots stock bank A.
     if (-not $SkipEnv) {
-        Say "set U-Boot env: sw_commit=1 sw_tryactive=2"
-        $o = SendCmd "nv setenv sw_commit 1; nv setenv sw_tryactive 2; echo ENV_DONE" 30
+        Say "set U-Boot env (trial boot): sw_commit=0 sw_tryactive=1"
+        $o = SendCmd "nv setenv sw_commit 0; nv setenv sw_tryactive 1; echo ENV_DONE" 30
         Say ($o.Trim())
         $o = SendCmd "nv getenv sw_commit; nv getenv sw_tryactive" 30
         Say ($o.Trim())
-        if ($o -notmatch 'sw_commit\s*1|1\s*$') { Say "WARN: env verify uncertain, check manually via U-Boot if boot fails" }
+        if ($o -notmatch 'sw_tryactive\s*1') { Say "WARN: env verify uncertain, check manually via U-Boot if boot fails" }
     } else { Say "-SkipEnv given, env untouched" }
 
     Say "flash complete. Bank A (k0/r0) untouched."

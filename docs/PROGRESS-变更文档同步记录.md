@@ -1,5 +1,71 @@
 # PT952G 变更—文档同步台账
 
+## ✅ 里程碑：4 个 LAN 口全部修复（2026-12-16 14:05）
+
+### 根因与修复（board 实机 boot8 验证）
+- **根因 1 — PHY 地址上限**：upstream 新 DSA 驱动 `RTL960X_PHYADDRMAX=3`，但 PT952G 有 4 个 PHY（addr 1~4），PHY4 被 MDIO 读回调 `-EINVAL` 拒绝 → MDIO 总线注册 `-EIO`(-5)。黄金版旧 DSA 是 `=4`。
+  - 修复：`836-net-dsa-rtl960x-pt952g-phy4-and-port4.patch` 把 `PHYADDRMAX` 改回 4。
+- **根因 2 — port4 千兆口 phylink**：新 DSA `get_caps` 只 `case 0 ... 3`，port4(lan1) 报 `empty supported_interfaces`(-22)，lan1 接口不创建。
+  - 修复：同补丁把 `case 0 ... 3` 改 `case 0 ... 4`。
+- **根因 3 — L2 表 FDB -ENOSPC**：`otto_table` 消费者用 switch0 syscon regmap，SWAP_IO_SPACE 下字节序反了 → L2 表命令写错。`832` 只补偿了 DSA 自身，没补偿 syscon。
+  - 修复：board DTS 加回 `&switch0 { big-endian; }`（此前撤销是因为当时 SWAP 未启用；827 修好后重建已恢复 SWAP，加 big-endian 不再破坏 SPI）。
+- **实机结果（boot_openwrt8_port4big.log）**：lan1~lan4 全部 PHY 注册成功、全部 `Link is Up 1Gbps`、全部进入 forwarding；FDB -ENOSPC 消失；kernel md5 `d801081a…`，root `0d930a87…`。
+- 3 处修复都已固化到仓库补丁 + `apply_all.sh`；已全量重编并刷入 bank B（trial boot env：sw_commit=0 / sw_tryactive=1）。
+
+### 遗留（网络连通性最后一环）
+- 设备 `switch.1` 手动配 `192.168.1.1/24` 后接口 UP，但 netifd 未自动配 IP（overlay 是 tmpfs，配置未持久化）。
+- **PC 侧接设备的"以太网 4"（Realtek USB GbE）IP 变成 169.254.64.33（APIPA），192.168.1.2 丢失** → PC ping 不通设备。改静态 IP 需管理员权限，当前工具受限，需用户配合。
+
+---
+
+## ✅ 里程碑：OpenWrt 启动成功 + reboot 真硬件重启验证通过（2026-12-16 13:15）
+
+### 状态
+- **OpenWrt 已启动**：`OpenWrt SNAPSHOT r0-58b362c`，串口 root shell（无密码）可用
+  - `spi-nand spi0.0: ESMT SPI NAND was found.`（256MiB / 128KiB block / 2048 page / 64 OOB）→ 831 补丁生效
+  - `VFS: Mounted root (squashfs) on 31:7` → procd init 正常
+  - 内核：`8cf78ece…`（build7，含 827 SWAP + 831 ESMT ID + 832 DSA 大端 regmap）
+- **reboot 真硬件重启 ✅**：`procd: - reboot -` → 直接硬复位回 U-Boot → 重新引导 Linux 6.18.67 → 回到 OpenWrt
+  - 无 `Reboot failed -- System halted`；uptime 重置为 2min（`ops/logs/boot_openwrt6_reboot.log`）
+  - watchdog 路径：`/dev/watchdog0` 存在，procd watchdog 在喂；restart handler 用 SOC mode
+- **trial boot 回退保护已生效**：
+  - 刷机 env 改为 `sw_commit=0 / sw_tryactive=1`（U-Boot boot_by_tryactive 会启看门狗再引导 bank B）
+  - OpenWrt `/etc/init.d/pt952g-bootenv` 每次启动成功把 `sw_tryactive` 置回 1（已实测 `fw_printenv` = 0/1）
+  - 失败 → 看门狗/restart 复位 → U-Boot `boot_by_commit` → `sw_commit=0` → **自动回原厂 bank A**，无需断电
+  - 新增 `files/etc/fw_env.config`（mtd1/mtd2，env 0x4000，扇区 0x20000）+ `/etc/config/ubootenv`
+- **设备当前**：OpenWrt 运行中（串口 shell）
+
+### 待解决（下一步）
+- ⚠️ **DSA 交换机 probe 仍 -5**：`unable to register MDIO bus ...:user_mii`（`eth0` 在但没 IP、无 lan 口）
+  - 已排除：DSA 自身 regmap 字节序（832 补丁已在；switch0 syscon 改大端会破坏 SPI，已撤）
+  - 疑似 PHY MDIO 读失败（`rtl960x_phy_ocp_read` poll busy?）但 dmesg 无 "failed to read PHY" 打印，待继续定位
+- ⚠️ overlay 是 tmpfs：`jffs2 not ready yet, using temporary tmpfs overlay`，`jffs2 ... error -77`；需 ext4 overlay（fstools 100 patch 在，缺 ext4 初始化流程/镜像）
+- 待验：4 LAN、USB 4G 棒上网、LED、按键、sysupgrade
+
+---
+
+## 🟠 实机启动排障：SWAP_IO_SPACE → NAND 芯片 ID → syscon 字节序（2026-12-16 11:30）
+
+### 启动失败序列（固件已刷入 bank B，k1=mtd6，root=mtd7）
+| 内核 md5 | 启动结果 | 根因/处理 |
+|---|---|---|
+| `6a7ca565…`（首版，无 SWAP） | `spi-nand probe -145` | 827 补丁 fuzz 打到了 RALINK 块 → `CONFIG_SWAP_IO_SPACE` 未启用 → regmap BIG 端序反 |
+| `f03a5f5c…`（SWAP 修好） | `spi-nand unknown raw ID c80a7f7f7f` → `-122` | 芯片是 **ESMT F50L2G41LB**（原厂日志 `C80A/Mode0 1x256MB`），主线 `esmt.c` 表无 `0x0a` 条目 |
+| `c413f23a…`（加 ESMT 表 + DTS switch0 big-endian） | `spi-nand probe -145`（首次操作超时），switch 仍 `-5` | 待验证：syscon big-endian 让 pinctrl-rtl9607c 真正写 SPI pinmux（`IO_MODE_SPI`）→ 反而 SPI 首次访问超时；已撤销 DTS big-endian，改为给 DSA 驱动单独加大端 regmap 补丁（832） |
+
+### 新增补丁
+- `831-mtd-spinand-esmt-add-F50L2G41LB.patch`：往 `drivers/mtd/nand/spi/esmt.c` 的 `esmt_c8_spinand_table` 加 `F50L2G41LB`（ID `0x0a 0x7f 0x7f 0x7f`，method OPCODE_ADDR，2048 页 / 64 OOB / 2048 块 / 40 坏块）
+- `832-net-dsa-rtl960x-big-endian-regmap.patch`：`drivers/net/dsa/rtl960x/rtl960x_dsa.c` 弃用 `syscon_node_to_regmap()`，改 `devm_platform_ioremap_resource` + 自建 `REGMAP_ENDIAN_BIG` regmap（与黄金版旧 DSA 驱动做法一致）
+- `apply_all.sh`：内核补丁改为通配 `rtl960x/patches/kernel-6.18/*.patch` 全部复制到 `generic/hack-6.18/`；删除仓库里残留的 `phy-rtk-pcie.c` 实验文件
+
+### 操作记录
+- 原厂→OpenWrt 刷机走 `flash_stock_to_openwrt.ps1`（串口 + HTTP wget + `flash_erase` + `cat` + md5 校验 + `nv setenv sw_commit 1 / sw_tryactive 2`）
+- 内核 panic 后需断电重启 + U-Boot 抢提示符：`uboot_boot_stock.ps1`（`setenv sw_commit 0; saveenv; reset` 回原厂 bank A）
+- 抓 U-Boot 必须在断电前启动脚本监听（U-Boot 窗口仅 1–2 秒）
+- 日志：`ops/logs/boot_openwrt1.log`（-145）/`boot_openwrt2.log`（unknown raw ID）/`boot_openwrt3.log`（-145）/`boot_stock_again.log`
+
+---
+
 ## 🟢 切回本地 WSL 编译 + 刷机原则 + 刷机脚本重建（2026-12-16 09:40）
 
 > 用户：本地重装了 WSL → 改用本地编译；并补充刷机原则：**reboot 修好前提下优先 SSH/sysupgrade 刷写（快），串口是保底**；优先修 reboot 再 sysupgrade；重建刷机脚本 + 编译固件。

@@ -1,0 +1,28 @@
+#!/bin/sh /etc/rc.common
+# PT952G trial-boot guard.
+#
+# While sw_commit=0 (testing phase, firmware not yet committed), set
+# sw_tryactive=1 on every boot so that the NEXT boot is again a U-Boot
+# boot_by_tryactive run:
+#   - U-Boot sets sw_tryactive=2, sw_active=1, arms the SoC watchdog
+#     (en_wdt) and boots bank B (k1 = mtd6);
+#   - if the OpenWrt kernel boots fine, we end up here and re-arm
+#     sw_tryactive=1 for the next boot;
+#   - if bank B fails (panic/hang), the watchdog (or the watchdog restart
+#     handler) resets the board and U-Boot's boot_by_commit sees sw_commit=0
+#     -> boots the stock bank A automatically. No power cycle needed.
+#
+# Once the firmware is proven stable, commit bank B:
+#     fw_setenv sw_commit 1
+# (sysupgrade does this too) and this script becomes a no-op.
+
+START=99
+
+start() {
+	[ -x /usr/sbin/fw_setenv ] || return 0
+	commit="$(fw_printenv sw_commit 2>/dev/null | cut -d= -f2)"
+	if [ "$commit" = "0" ]; then
+		fw_setenv sw_tryactive 1 2>/dev/null
+	fi
+	return 0
+}

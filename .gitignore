@@ -6,3 +6,19 @@ ops/logs/*.log
 
 # Built firmware images - local only
 ops/build/*.bin
+
+# One-off WSL diagnostic scripts (investigation only, keep local)
+ops/scripts/wsl-check-*.sh
+ops/scripts/wsl-show-*.sh
+ops/scripts/wsl-diff-*.sh
+ops/scripts/wsl-search-*.sh
+ops/scripts/wsl-verify-*.sh
+# One-off serial probe/diagnostic helpers
+ops/scripts/probe_*.ps1
+ops/scripts/peek_serial.ps1
+ops/scripts/serial_step.ps1
+ops/scripts/serial_state*.ps1
+ops/scripts/serial_probe_login.ps1
+ops/scripts/serial_kick_login.ps1
+ops/scripts/break_loop.ps1
+ops/scripts/login_step.ps1

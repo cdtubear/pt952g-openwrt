@@ -185,6 +185,15 @@
 };
 
 &switch0 {
+	/* CONFIG_SWAP_IO_SPACE byte-swaps readl()/writel() on this MIPS target
+	 * (required by the USB2 controller). The switch-core syscon regmap is
+	 * shared by pinctrl-rtl9607c and otto_table; without big-endian their
+	 * register accesses are byte-swapped (L2 table writes fail with
+	 * -ENOSPC, pinmux values corrupted). The syscon core honours this DT
+	 * property and sets REGMAP_ENDIAN_BIG to swap the value back.
+	 */
+	big-endian;
+
 	ethernet-ports {
 		/* Panel order is reverse of PHY order: "1-千兆" (rightmost,
 		 * gigabit) is port 4, then 2/3/4-百兆 are ports 3/2/1.

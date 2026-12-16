@@ -1,0 +1,42 @@
+From: PT952G bring-up
+Subject: [PATCH] net: dsa: rtl960x: PT952G PHY addresses 1..4 and GPHY port 4
+
+The upstream rewritten rtl960x DSA driver is tuned for other rtl9607c
+boards whose four copper GPHYs sit on switch ports 0..3 at mdio 0..3:
+  - RTL960X_PHYADDRMAX is 3 (mdio 0..3)
+  - rtl960x_dsa_phylink_get_caps() only lists GPHY ports 0..3
+
+On PT952G (from the vendor-derived board DTS and the old golden DSA
+driver, which had RTL960X_PHYADDRMAX 4 and "case 0 ... 4") the four
+copper LAN GPHYs are mdio 1..4 on switch ports 1..4, and PHY0 has no
+jack wired.
+
+Effects with the upstream limits:
+  - mdio register 4: rtl960x_user_mdio_read() returns -EINVAL (no log),
+    get_phy_c22_id() maps that to -EIO -> of_mdiobus_register() fails ->
+    "unable to register MDIO bus ...user_mii" -> switch probe -5, only
+    eth0/gmac exists.
+  - port 4 (lan1, gigabit jack): phylink_get_caps leaves
+    supported_interfaces empty -> phylink_create() -EINVAL ("empty
+    supported_interfaces") -> lan1 fails to register.
+
+Raise both limits back to the golden values.
+
+--- a/drivers/net/dsa/rtl960x/rtl960x_dsa.c
++++ b/drivers/net/dsa/rtl960x/rtl960x_dsa.c
+@@ -25,7 +25,7 @@
+ 
+ /* Family-specific data and limits */
+-#define RTL960X_PHYADDRMAX		3
++#define RTL960X_PHYADDRMAX		4
+ #define RTL9607C_NUM_PHYREGS		32
+ #define RTL9607C_PHYREGMAX		(RTL9607C_NUM_PHYREGS - 1)
+ 
+@@ -1178,7 +1178,7 @@ static void rtl960x_dsa_phylink_get_caps(struct dsa_switch *ds, int port,
+ 	switch (port) {
+ 	/* Ports connected to the integrated GPHYs. There is no MII pinout. */
+-	case 0 ... 3:
++	case 0 ... 4:
+ 		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
+ 			  config->supported_interfaces);
+ 		/*

@@ -1,0 +1,3 @@
+# PT952G: /etc/fw_env.config is shipped statically (see files/etc/fw_env.config).
+# This file exists so the generic /etc/uci-defaults/30_uboot-envtools exits early
+# instead of generating a config with wrong env/sector sizes for this board.

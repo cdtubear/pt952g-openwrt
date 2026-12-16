@@ -1,0 +1,27 @@
+From: PT952G bring-up
+Subject: [PATCH] mtd: spinand: esmt: add ESMT F50L2G41LB (ID c8 0a)
+
+PT952G (RTL9607C) carries an ESMT F50L2G41LB 2Gb SPI-NAND whose READ ID
+(0x9f + address/dummy byte) is c8 0a 7f 7f 7f. Mainline's esmt table has
+no 0x0a entry, so spinand probe fails with -122 "unknown raw ID" and the
+rootfs cannot be mounted. Add the chip: 2 KiB page, 64 B OOB, 2048 blocks.
+
+--- a/drivers/mtd/nand/spi/esmt.c
++++ b/drivers/mtd/nand/spi/esmt.c
+@@ -233,6 +233,16 @@
+ 					      &update_cache_variants),
+ 		     0,
+ 		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL)),
++	SPINAND_INFO("F50L2G41LB",
++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x0a, 0x7f,
++				0x7f, 0x7f),
++		     NAND_MEMORG(1, 2048, 64, 64, 2048, 40, 1, 1, 1),
++		     NAND_ECCREQ(1, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     0,
++		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL)),
+ };
+ 
+ static const struct spinand_manufacturer_ops esmt_spinand_manuf_ops = {
