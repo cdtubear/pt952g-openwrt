@@ -2,9 +2,12 @@
 
 ## 密码策略与 sysupgrade 保留配置（2026-12-16 15:00，用户决定）
 
-- **密码 = 默认空密码**（用户明确要求）：root 密码字段已清空 `root::20803:...`
-  - SSH 无密码登录可用（none auth 实测 `SSH_NONE_OK`），刷机快路径保留
-  - ⚠️ **LucI 网页空密码登不进去**（HTTP 403，LuCI 安全设计）——要看网页后台须设非空密码
+- **密码最终 = `password`**（用户先要空密码，后改为要 password 能登网页）：
+  - 设备本机 `login` 实测 `root` / `password` 认证成功进入 shell（verify_login_robust.ps1）
+  - hash 由设备原生 passwd 生成（SHA-256 `$5$7ujyzBwcP5BGG.BT$...`），已固化到 `files/etc/shadow`（lastchg=0）
+  - curl/paramiko 认证失败是客户端与老 dropbear(2011.12) 的兼容问题，**不是密码错**——以设备本机 login 为准
+  - SSH 快路径改用 none/公钥（setup_ssh_key.py）不作为密码验证依据
+  - sysupgrade 保留配置时保留设备 shadow（已是 password）；全新刷机由 files/etc/shadow 固化
 - **sysupgrade 默认改为保留配置**（修正之前用 `-n` 导致密码/主题/SSH 公钥丢失）：
   - `sysupgrade_ssh.py` 默认不带 `-n`（等同 LuCI "Keep settings" 勾选）；加 `--no-config` 才清空
   - 网页 sysupgrade 页面也有"保留配置"勾选框，默认勾选
