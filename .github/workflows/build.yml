@@ -100,14 +100,17 @@ jobs:
         working-directory: openwrt
         run: |
           set -o pipefail
-          time make -j${JOBS} 2>&1 | tee /tmp/pt952g-build.log
+          # V=s shows the exact failing compile command; -j${JOBS} keeps speed.
+          time make -j${JOBS} V=s 2>&1 | tee /tmp/pt952g-build.log
           echo "BUILD_RC=${PIPESTATUS[0]}"
 
       - name: Show build errors on failure
         if: failure()
         run: |
           echo "=== error lines (as annotations) ==="
-          grep -niE 'error|fail|killed|no such|cannot find|undefined|segmentation|make.*\*\*\*' /tmp/pt952g-build.log 2>/dev/null | tail -30 | while IFS= read -r line; do
+          # Priority: actual compiler errors first, then make failures
+          { grep -nE 'error:|undefined reference|No such file|cannot find|Killed' /tmp/pt952g-build.log 2>/dev/null | tail -15;
+            grep -nE 'make.*\*\*\*|ERROR:|failed to build' /tmp/pt952g-build.log 2>/dev/null | tail -15; } | sort -u | while IFS= read -r line; do
             echo "::error::$line"
           done
           echo "=== last 40 lines (as annotations) ==="

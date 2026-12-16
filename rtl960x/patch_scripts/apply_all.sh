@@ -46,11 +46,29 @@ done
 # rtl960x_dsa.patch patches files-6.18/.../rtl960x_dsa.c; we already copied the
 # final .c from files overlay, so do NOT apply the .patch as well (conflict).
 
-# --- 5. rtl960x kernel config --------------------------------------------
-# config-6.18 is the complete 326-line target kernel config from the golden
-# build (contains EXT4/JBD2 for the overlay, DEVMEM, OTTO_WDT, USB PHY etc.).
-# Replace the upstream target config with it verbatim.
-cp "$REPO/rtl960x/patches/config-6.18" "$KDIR/rtl960x/config-6.18"
+# --- 5. rtl960x kernel config (incremental symbols only) -----------------
+# Do NOT replace the whole config-6.18: the golden snapshot was dumped from an
+# older upstream tree and contains stale symbols that break current kernels
+# ("target/linux failed to build"). Instead keep upstream's config as the base
+# and append only the delta symbols the PT952G overlay actually needs.
+CFGFILE="$KDIR/rtl960x/config-6.18"
+append_cfg() {
+  local sym="$1"
+  if grep -qE "^#? *${sym}(=|$)" "$CFGFILE"; then
+    sed -i -E "s/^# *${sym} is not set$/${sym}/" "$CFGFILE"
+    # replace existing value line
+    sed -i -E "s/^${sym}=.*$/${sym}/" "$CFGFILE"
+  else
+    echo "$sym" >> "$CFGFILE"
+  fi
+}
+# ext4 writable overlay (jffs2 gives error -77 on this SPI-NAND)
+for s in CONFIG_EXT4_FS CONFIG_EXT4_FS_POSIX_ACL CONFIG_EXT4_FS_SECURITY \
+         CONFIG_JBD2 CONFIG_MBCACHE CONFIG_CRC16; do append_cfg "$s"; done
+# watchdog-based real hardware reboot
+for s in CONFIG_REALTEK_OTTO_WDT CONFIG_WATCHDOG_CORE; do append_cfg "$s"; done
+# GPIO LEDs + reset button + serial console
+for s in CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
 
 # --- 6. fstools ext4 identification patch --------------------------------
 mkdir -p "$OW/package/system/fstools/patches"
