@@ -1,5 +1,32 @@
 # PT952G 变更—文档同步台账
 
+## ✅ 里程碑：中文网页 + Material 美观主题（2026-12-16 14:50）
+
+### 用户新需求
+"openwrt需要一个中文的网页，带一个美观的主题"
+
+### 实现（已编译+刷入+验证）
+- **config.seed** 加：`CONFIG_PACKAGE_luci=y`、`CONFIG_LUCI_LANG_zh_Hans=y`、`CONFIG_PACKAGE_luci-theme-material=y`（uhttpd 自动带入）
+- **`files/etc/uci-defaults/95-pt952g-theme`**：设默认主题 Material + 资源路径 `/luci-static/material` + `luci.main.lang=zh_cn`（简体中文）
+- **验证**（sysupgrade 快路径刷入，`ops/logs/luci_boot.log`）：
+  - 固件 sysupgrade.bin 7.3MB（root 3.6MB，远小于 24MB 分区）
+  - rootfs 实测含 `www/luci-static/material{,-dark,-light}`、`luci-i18n-base-zh-cn`
+  - `curl http://192.168.1.1/cgi-bin/luci` → `<title>OpenWrt | 概览</title>`、`用户名/密码/登录`、`luci-static/material` ×4 → **中文 + Material 主题确认**
+  - 网页地址：`http://192.168.1.1`，登录用户 `root`，密码 `PT952g@2026`（sysupgrade -n 会重置为空，刷后需重设）
+- kernel md5 `414ba0a1`（含 gpio-keys），root md5 `d18d1a63`
+
+### 附带修复：复位键 gpio-keys（P4 之一）
+- 实机此前无输入设备；根因：`CONFIG_KEYBOARD_GPIO` 位于 `if INPUT_KEYBOARD` 菜单且依赖 `CONFIG_GPIOLIB`，而 target config 只有 `GPIOLIB_LEGACY=y`，且 CRLF 行尾导致 kconfig 解析失败
+- apply_all.sh 修：加 `CONFIG_INPUT_KEYBOARD`+`CONFIG_GPIOLIB`，`tr -d '\r'` 规范化行尾
+- 验证：`input: keys as /devices/platform/keys/input/input0`（boot 日志）→ **复位键已被内核识别**
+- 无害警告：`gpio-button-hotplug` 加载失败（gpio-keys 已内置），不影响功能
+
+### SSH 快路径备注
+- 新固件允许 auth "none"（root 空密码，ssh 命令行可直接进）；设密码后需用密码
+- setup_ssh_key.py 部署公钥后需 `/etc/init.d/dropbear restart` 才生效
+
+---
+
 ## ✅ 里程碑：reboot + sysupgrade + DHCP + 4LAN 全部实机验证通过（2026-12-16 14:30）
 
 ### 用户优先级 P2/P3 完成
