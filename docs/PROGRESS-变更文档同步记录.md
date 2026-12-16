@@ -1,6 +1,28 @@
 # PT952G 变更—文档同步台账
 
-## 🔴 编译失败与修复（2026-12-16 04:00）
+## 🔴 编译失败追踪（2026-12-16 08:50 更新）
+
+- **run #18/#19/#20**：Build exit 2。错误在 `tools/*`（host 工具）阶段 → cache 污染。
+- **run #21（1e7d5a8，全新无缓存编译）**：Build 跑了 31 分钟仍失败，错误变为 **`target/linux failed to build`**（走得更深，暴露真正错误）。全新编译证明不是 cache 问题。
+- **根因推断**：apply_all.sh 用完整 326 行 `config-6.18` **替换**上游 target config，该快照来自旧内核，含失效符号 → target/linux 编译失败。
+- **修复（run #22，09165d5）**：config 改为**增量追加**方式——保留上游 config 为基础，只 append 黄金版必需的 delta 符号（EXT4/JBD2/MBCACHE/CRC16、OTTO_WDT/WATCHDOG_CORE、LEDS_GPIO/KEYBOARD_GPIO/INPUT_EVDEV/DEVMEM）。Build 加 `V=s` 输出详细编译命令。错误提取改为优先抓 `error:`/undefined/No such file。
+- 待 run #22 结果。若仍失败，V=s 日志应能给出确切错误行。
+
+---
+
+## 🔴 编译失败追踪（2026-12-16 04:15，已被上面更新取代）
+
+- **run #18（5ea329c）失败**：Build exit 2。
+- **run #19（25ae007，简化 LED DTS + 去 PATH 覆盖）仍失败**：Build exit 2（20:06→20:20）。**证明 LED DTS 和 PATH 不是根因**。
+- **根因分析（确定）**：#17（caf8a56，**成功**）的旧 build.yml **只 overlay DTS+device.mk+config.seed，不打任何 files-6.18 驱动/内核补丁/不替换 config-6.18**。#18/#19 用新 apply_all.sh overlay 全套 → 编译失败。**问题出在 overlay 的驱动/补丁/config 之一**。
+- **run #20（e05077d）已触发**：改 build.yml 把编译错误行输出为 `::error::` annotation + 上传 `pt952g-build-error-digest` artifact，下次失败可拿到确切错误行。
+- 待 run #20 结果定位后精修。
+
+**备份补记**：mtd8(osgi 48M) 备份成功 md5=`1ab78c0c7843caa9859034b06937894e`（与原厂一致）。mtd9(app 128M) 两次 tftp 传均未生成文件，放弃——纯数据分区，不影响刷机恢复。最终备份 8/9 分区，清单 `ops/backup/stock-20261216/md5-summary.txt`。
+
+---
+
+## 🔴 编译失败与修复（2026-12-16 04:00，已被上面更新取代）
 
 - **run #18（5ea329c，新补丁版）失败**：Build 步骤 `exit code 2`，编译 21 分钟后失败（19:00→19:21）。补丁应用/defconfig/download 全部成功，问题在编译阶段。
 - **对照**：run #17（caf8a56，旧 build.yml 无新补丁）**成功**（27分钟）→ 确认是新改动引入。
