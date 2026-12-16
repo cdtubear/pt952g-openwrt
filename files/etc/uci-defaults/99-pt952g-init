@@ -4,9 +4,12 @@
 # /etc/config/dhcp (shipped via files/). Do NOT set netmask here: the split
 # ipaddr+netmask form is rejected by this netifd with INVALID_NETMASK.
 
-# Timezone only; network/dhcp/WWAN/LED are handled by their own files.
-uci set system.@system[0].zonename='Asia/Shanghai'
+# Timezone: keep POSIX TZ (CST-8 = Beijing time) but do NOT set zonename.
+# LuCI feeds zonename into JS Intl.DateTimeFormat({timeZone}); some browsers
+# lack ICU timezone data and throw "RangeError: Invalid time zone" on the
+# system-log page. Leaving it unset makes Intl use the local timezone safely.
 uci set system.@system[0].timezone='CST-8'
+uci -q delete system.@system[0].zonename
 uci commit system
 
 exit 0
