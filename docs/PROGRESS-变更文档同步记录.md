@@ -1,5 +1,17 @@
 # PT952G 变更—文档同步台账
 
+## 5G 随身 WiFi 实测（2026-12-16 15:30）
+
+- **内核识别 ✅**：插拔抓到（ops/logs/usb_insert.log）Unisoc 5G 棒 `1782:4d00`(Gadget Serial)→`1782:4038`(Unisoc Phone)，`rndis_host` 绑定生成 **usb0**
+- **OpenWrt 侧配置 ✅**：usb0 DHCP 拿到 `192.168.9.2/24`，默认路由 `via 192.168.9.1`，DNS 192.168.9.1；wwan 接口 ifstatus up
+- **但公网不通**：ping 网关 192.168.9.1 通(1.5ms)，ping 223.5.5.5 100%丢包，DNS SERVFAIL → **问题在 5G 棒本身蜂窝网络/SIM（未注册网络/欠费/无信号），OpenWrt 侧已完全正确**
+- **自动绑定修复**：原 usb hotplug 触发早于 netdev 就绪，没自动绑定；新增 `files/etc/hotplug.d/net/10-wwan-net`（net add 事件保证 DEVNAME 有效）供下次编译生效；当前设备手动绑定中
+- 租约 leasetime=315360000（10年）是棒子未联网时的典型假 DHCP
+
+## 时区 RangeError 修复（2026-12-16 15:28）
+- LuCI 把 zonename=Asia/Shanghai 传给浏览器 Intl.DateTimeFormat → 预览浏览器缺 ICU 时区数据报 RangeError
+- 修：99-init 不设 zonename（保留 timezone=CST-8 北京时间），当前设备也已 uci delete
+
 ## 密码策略与 sysupgrade 保留配置（2026-12-16 15:00，用户决定）
 
 - **密码最终 = `password`，网页登录已确认成功**（2026-12-16 15:20）：
