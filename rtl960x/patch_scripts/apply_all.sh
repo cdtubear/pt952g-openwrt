@@ -15,6 +15,21 @@ cat "$REPO/rtl960x/device.mk" >> "$KDIR/image/rtl960x.mk"
 # strip CR so kconfig/defconfig parse every symbol (seed may be CRLF on Windows)
 tr -d '\r' < "$REPO/rtl960x/config.seed" > "$OW/.config"
 
+# --- 1b. Argon LuCI theme (not in main luci feed) -------------------------
+# Argon is the only user-facing theme. Clone pinned source into package/ so
+# defconfig can resolve CONFIG_PACKAGE_luci-theme-argon=y on a fresh tree.
+if [ ! -d "$OW/package/luci-theme-argon/Makefile" ]; then
+  echo "== cloning luci-theme-argon =="
+  git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git \
+    "$OW/package/luci-theme-argon"
+fi
+
+# --- 1c. local LuCI apps (5G management panel) -----------------------------
+if [ -d "$REPO/rtl960x/packages" ]; then
+  echo "== copying local LuCI apps =="
+  cp -a "$REPO/rtl960x/packages/." "$OW/package/"
+fi
+
 # --- 2. files-6.18 overlay (drivers compiled into kernel) -----------------
 # These are copied into target/linux/realtek/files-6.18/ and get overlaid into
 # the kernel build tree on every `make ... prepare`.

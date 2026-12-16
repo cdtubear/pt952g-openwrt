@@ -1,0 +1,10 @@
+{
+	"admin/network/5gpanel": {
+		"title": "5G 随身 WiFi",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "5gpanel/5gpanel"
+		}
+	}
+}

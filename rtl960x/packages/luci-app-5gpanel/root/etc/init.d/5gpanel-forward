@@ -1,0 +1,29 @@
+#!/bin/sh /etc/rc.common
+# Forward local ports to the 5G dongle management web UIs so the LuCI panel
+# (iframe on 192.168.1.1) can reach the dongle's WAN-side 192.168.9.1 pages.
+#   192.168.1.1:8080  ->  <wwan gateway>:80
+#   192.168.1.1:9528  ->  <wwan gateway>:9527
+START=96
+STOP=10
+
+start() {
+	which socat >/dev/null 2>&1 || return 0
+	local gw
+	gw=$(ip route show dev usb0 2>/dev/null | awk '/^default/{print $3; exit}')
+	[ -n "$gw" ] || gw="192.168.9.1"
+	# avoid duplicates
+	killall socat 2>/dev/null
+	socat TCP-LISTEN:8080,fork,reuseaddr TCP:$gw:80 >/dev/null 2>&1 &
+	socat TCP-LISTEN:9528,fork,reuseaddr TCP:$gw:9527 >/dev/null 2>&1 &
+	logger -t 5gpanel "socat forwarding to $gw :80->8080 :9527->9528"
+}
+
+stop() {
+	killall socat 2>/dev/null
+}
+
+restart() {
+	stop
+	sleep 1
+	start
+}
