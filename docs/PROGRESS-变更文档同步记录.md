@@ -1,5 +1,32 @@
 # PT952G 变更—文档同步台账
 
+## 🟢 切回本地 WSL 编译 + 刷机原则 + 刷机脚本重建（2026-12-16 09:40）
+
+> 用户：本地重装了 WSL → 改用本地编译；并补充刷机原则：**reboot 修好前提下优先 SSH/sysupgrade 刷写（快），串口是保底**；优先修 reboot 再 sysupgrade；重建刷机脚本 + 编译固件。
+
+### 本地编译进展（WSL Ubuntu-D，/srv/openwrt）
+- **target/linux 编译根因已找到并修复**：`apply_all.sh` 删了 `phy-rtk-pcie.c`/`pcie-realtek.c`（放弃WiFi），但 config 里 `CONFIG_PCIE_REALTEK=y` / `CONFIG_PHY_RTK_PCIEPHY=y` 仍开着 → `No rule to make target 'drivers/phy/realtek/phy-rtk-pcie.o'`。**修复**：apply_all.sh 加 `disable_cfg()` 把这两个符号设为 not set（并在 /srv/openwrt 直接生效）。`make target/linux/compile` 通过（EXIT=0）。
+- 全量 `make -j14` 第一次失败在 `package/install`：WSL 继承 Windows PATH（带相对路径 `Files/WorkBuddy/...`）→ `find -execdir` 报 insecure。**修复**：`env PATH=/srv/openwrt/staging_dir/host/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin make -j14`（文档旧教训，必须清洗 PATH）。重跑中。
+- 实验残留（之前排查时留下，保持不变）：4 个 upstream watchdog 补丁被移到 `/srv/disabled-patches`（因为 files-6.18 overlay 的 watchdog.c 已是打了补丁的版本，再打补丁会冲突）；`rtl960x_dsa.c` 用仓库 overlay 的黄金版（1475 行，含 4 口 LAN 修复）。
+
+### 刷机原则（用户确认）
+1. **只写银行 B**（k1=mtd6、rootfs=mtd7），**绝不动银行 A**（k0=mtd4、r0=mtd5 原厂）—— 出问题断电即回原厂
+2. 刷机前先全量备份（`ops/backup/stock-20261216/`，已验证）
+3. **reboot 修好后：优先走 SSH/sysupgrade 刷写（快）**；串口/原厂系统是保底
+4. **先修/验 reboot，再验 sysupgrade**（reboot 是快路径的前提）
+5. 当前设备是原厂固件在线（串口 CUAdmin/CUAdmin）→ 首次刷 OpenWrt 走：串口 + HTTP(wget) 下载 → `flash_erase /dev/mtdN 0 0` + `cat fw > /dev/mtdN` → `nv setenv sw_commit 1` / `sw_tryactive 2` → 断电/reboot 进 OpenWrt
+6. 在 OpenWrt 里：**不用 `reboot -f` 热重启**（会卡死 SPL）——直到 reboot 修复验证通过
+
+### 刷机脚本（重建于 ops/scripts/）
+| 脚本 | 用途 |
+|---|---|
+| `split_sysupgrade.py` | 从 sysupgrade.bin(tar) 拆出 `kernel.bin`(→mtd6) + `root.bin`(→mtd7)，输出 md5 |
+| `flash_stock_to_openwrt.ps1` | **首次刷机**：原厂 3.18 → OpenWrt。起 HTTP 服务 + 串口登录 + wget + flash_erase + cat 写 mtd6/mtd7 + md5 校验 + `nv setenv` 槽位（`-Reboot` 可选） |
+| `sysupgrade_ssh.py` | **快路径**（OpenWrt 下首选）：paramiko SSH，`cat > /tmp/fw.bin` 上传（dropbear 无 sftp）+ md5 校验 + `sysupgrade -n` + 等设备回来 |
+| `probe_nv.ps1` / `serial_*.ps1` | 串口探测/调试辅助 |
+
+---
+
 ## 🔴 编译失败追踪（2026-12-16 08:50 更新）
 
 - **run #18/#19/#20**：Build exit 2。错误在 `tools/*`（host 工具）阶段 → cache 污染。

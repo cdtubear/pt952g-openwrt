@@ -70,6 +70,18 @@ for s in CONFIG_REALTEK_OTTO_WDT CONFIG_WATCHDOG_CORE; do append_cfg "$s"; done
 # GPIO LEDs + reset button + serial console
 for s in CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
 
+disable_cfg() {
+  local sym="$1"
+  if grep -qE "^${sym}=" "$CFGFILE"; then
+    sed -i -E "s/^${sym}=.*$/# ${sym} is not set/" "$CFGFILE"
+  fi
+}
+# On-board PCIe WiFi is deliberately disabled: its driver sources
+# (phy-rtk-pcie.c / pcie-realtek.c) are removed above, so the enabling
+# symbols MUST be turned off or the kernel build fails with
+#   No rule to make target 'drivers/phy/realtek/phy-rtk-pcie.o'
+for s in CONFIG_PCIE_REALTEK CONFIG_PHY_RTK_PCIEPHY; do disable_cfg "$s"; done
+
 # --- 6. fstools ext4 identification patch --------------------------------
 mkdir -p "$OW/package/system/fstools/patches"
 cp "$REPO/rtl960x/patches/100-mtd-identify-ext4.patch" "$OW/package/system/fstools/patches/" || true

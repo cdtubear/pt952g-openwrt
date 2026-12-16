@@ -43,10 +43,13 @@ pt952g_do_upgrade() {
 	tar xOf "$tar_file" "$board_dir/kernel" > "$kernel" || return 1
 	tar xOf "$tar_file" "$board_dir/root"   > "$root"   || return 1
 
-	# Boot bank B after reboot. sw_active is overwritten by U-Boot on every
-	# boot, so only set sw_commit/sw_tryactive here.
-	fw_setenv sw_commit 0 || return 1
-	fw_setenv sw_tryactive 1 || return 1
+	# Boot bank B after reboot. U-Boot bootcmd:
+	#   sw_tryactive == 2 -> boot_by_commit (sw_commit selects bank: 0=A, 1=B)
+	#   else              -> boot_by_tryactive (runs en_wdt -> watchdog! avoid)
+	# So set sw_commit=1 + sw_tryactive=2 to boot OpenWrt from bank B without
+	# letting U-Boot enable its watchdog. sw_active is overwritten by U-Boot.
+	fw_setenv sw_commit 1 || return 1
+	fw_setenv sw_tryactive 2 || return 1
 
 	# mtd write auto-erases first; squashfs goes at the head of rootfs and the
 	# kernel creates rootfs_data (ext4 overlay) from the remaining tail.

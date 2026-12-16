@@ -3,3 +3,6 @@ ops/backup/*.bin
 ops/backup/*/*.bin
 ops/logs/*.log
 .idea/
+
+# Built firmware images - local only
+ops/build/*.bin
