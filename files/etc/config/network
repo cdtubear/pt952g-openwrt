@@ -1,0 +1,32 @@
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	list ipaddr '127.0.0.1/8'
+
+config globals 'globals'
+	option ula_prefix 'fdef:fe00:bffb::/48'
+
+config device 'switch'
+	option name 'switch'
+	option type 'bridge'
+	option stp '1'
+	option priority '61440'
+
+config bridge-vlan 'lan_vlan'
+	option device 'switch'
+	option vlan '1'
+	option ports 'lan1 lan2 lan3 lan4'
+
+# Use CIDR notation (list ipaddr) instead of separate ipaddr+netmask:
+# netifd on this tree rejects the split form with INVALID_NETMASK.
+config interface 'lan'
+	option device 'switch.1'
+	option proto 'static'
+	list ipaddr '192.168.1.1/24'
+	option ip6assign '60'
+
+config interface 'wwan'
+	option proto 'dhcp'
+	option defaultroute '1'
+	option metric '10'
+	option peerdns '1'

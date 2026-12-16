@@ -15,11 +15,14 @@ flash_stock_to_openwrt.ps1（原厂串口）或 U-Boot 串口保底。
 """
 import argparse
 import hashlib
+import os
 import socket
 import sys
 import time
 
 import paramiko
+
+KEY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'id_pt952g')
 
 
 def md5_file(path):
@@ -79,9 +82,13 @@ def main():
 
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    # Prefer public-key auth (deployed by setup_ssh_key.py); fall back to password.
+    pkey = None
+    if os.path.exists(KEY_PATH):
+        pkey = paramiko.RSAKey.from_private_key_file(KEY_PATH)
     client.connect(args.host, port=args.port, username=args.user,
-                   password=args.password, allow_agent=False,
-                   look_for_keys=False, timeout=10)
+                   password=args.password or None, pkey=pkey,
+                   allow_agent=False, look_for_keys=False, timeout=10)
 
     rc, out, err = exec_cmd(client, 'cat /etc/openwrt_release 2>/dev/null | head -5; uname -r')
     print('device:', out.strip())

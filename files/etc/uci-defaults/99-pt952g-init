@@ -1,28 +1,10 @@
 #!/bin/sh
-# PT952G first-boot defaults (minimal routing appliance):
-#   - LAN on br-lan, DHCP server ON (so downlink clients get IPs)
-#   - IPv6 SLAAC off on LAN (no upstream IPv6 in this setup)
-#   - WWAN (USB dongle) as DHCP client is set up by 97-pt952g-wwan
-#   - LED triggers wired by 98-pt952g-leds
+# PT952G first-boot defaults (minimal routing appliance).
+# NOTE: LAN IP / DHCP server are set statically in /etc/config/network and
+# /etc/config/dhcp (shipped via files/). Do NOT set netmask here: the split
+# ipaddr+netmask form is rejected by this netifd with INVALID_NETMASK.
 
-# LAN static IP + DHCP server for downstream clients
-uci set network.lan.ipaddr='192.168.1.1'
-uci set network.lan.netmask='255.255.255.0'
-uci set dhcp.lan.ignore='0'
-uci set dhcp.lan.start='100'
-uci set dhcp.lan.limit='150'
-uci set dhcp.lan.leasetime='12h'
-
-# Ensure all DSA LAN ports are in br-lan
-for iface in lan1 lan2 lan3 lan4; do
-    [ -d "/sys/class/net/$iface" ] || continue
-    uci del_list network.@device[0].ports="$iface" 2>/dev/null
-    uci add_list network.@device[0].ports="$iface" 2>/dev/null
-done
-uci commit network
-uci commit dhcp
-
-# Timezone
+# Timezone only; network/dhcp/WWAN/LED are handled by their own files.
 uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].timezone='CST-8'
 uci commit system
