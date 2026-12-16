@@ -1,5 +1,32 @@
 # PT952G 变更—文档同步台账
 
+## Argon 主题 + 5G 管理菜单 + sysupgrade 认证修复（2026-12-16 16:10）
+
+### 主题：Argon（唯一用户可见主题）
+- 克隆 `jerrykuku/luci-theme-argon` v3.2.2（ucode 模板，兼容主线 LuCI）到构建树
+- config.seed: material → argon；95-pt952g-theme 脚本注销 Bootstrap/Material 注册项，设 `luci.main.theme=Argon`
+- bootstrap 包仍被 luci-light 硬依赖编译进来（约 100KB，无法去掉），但界面不可见
+- **实测**：设备上 `uci get luci.main.theme` = `Argon`，网页含 8 处 `luci-static/argon`
+
+### 5G 随身 WiFi 管理菜单（新包 luci-app-5gpanel）
+- 菜单：网络 → "5G 随身 WiFi"，页面两个 iframe 指向本地转发端口
+- socat 转发：`8080 -> 192.168.9.1:80`（Mobile router 管理页）、`9528 -> 192.168.9.1:9527`（中文高级设置）
+- 实测两个端口 curl 200，页面内容正确；5G 棒 usb0 拿到 192.168.9.2
+- 注：sysupgrade 保留配置后 net hotplug 没自动绑定 wwan，需手动 `uci set network.wwan.device=usb0; ifup wwan`（下次全新刷机 files 里的 net hotplug 会生效）
+
+### sysupgrade 快路径认证修复（关键）
+- **根因**：sysupgrade_ssh.py 的 connect() 同时传 pkey + password → 老 dropbear 认证方式冲突，全部失败
+- **修复**：依次单独尝试 password / pubkey / 空密码，任一成功即连
+- **实测**：`ssh auth via password` → 固件上传 md5 一致 → `sysupgrade /tmp/fw.bin`（保留配置）→ 正常重启、rootfs 没写坏、设备 back online
+- 这彻底打通"中文网页 + sysupgrade 快路径"闭环
+
+### CPU 调频：不可行（已核实，未实现）
+- `clk-rtl83xx.c` 的 `rtcl_set_rate()` switch 只处理 RTL838X/RTL839X，RTL960X 落 `return -ENXIO` → 内核无 set_rate 实现
+- 设备无 `/sys/devices/system/cpu/cpu0/cpufreq/`；U-Boot env 也无频率项（950/500MHz 是启动固定 PLL）
+- 要真正调频需逆向 RTL9607C PLL 寄存器写新驱动——无依据、高风险，按"不猜"原则不做
+
+---
+
 ## 5G 随身 WiFi 实测（2026-12-16 15:30）
 
 - **内核识别 ✅**：插拔抓到（ops/logs/usb_insert.log）Unisoc 5G 棒 `1782:4d00`(Gadget Serial)→`1782:4038`(Unisoc Phone)，`rndis_host` 绑定生成 **usb0**
