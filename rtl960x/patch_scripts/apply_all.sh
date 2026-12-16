@@ -55,11 +55,11 @@ CFGFILE="$KDIR/rtl960x/config-6.18"
 append_cfg() {
   local sym="$1"
   if grep -qE "^#? *${sym}(=|$)" "$CFGFILE"; then
-    sed -i -E "s/^# *${sym} is not set$/${sym}/" "$CFGFILE"
-    # replace existing value line
-    sed -i -E "s/^${sym}=.*$/${sym}/" "$CFGFILE"
+    # Enable: turn "# X is not set" or "X=<old>" into "X=y"
+    sed -i -E "s/^# *${sym} is not set$/${sym}=y/" "$CFGFILE"
+    sed -i -E "s/^${sym}=.*$/${sym}=y/" "$CFGFILE"
   else
-    echo "$sym" >> "$CFGFILE"
+    echo "${sym}=y" >> "$CFGFILE"
   fi
 }
 # ext4 writable overlay (jffs2 gives error -77 on this SPI-NAND)
