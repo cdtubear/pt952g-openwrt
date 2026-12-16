@@ -36,9 +36,9 @@ fi
 mkdir -p "$KDIR/files-6.18"
 cp -a "$REPO/rtl960x/patches/kernel-6.18/files-6.18/." "$KDIR/files-6.18/"
 
-# Remove failed WiFi/PCIe experiment files (user requirement: no on-board WiFi).
-rm -f "$KDIR/files-6.18/drivers/phy/realtek/phy-rtk-pcie.c"
-rm -f "$KDIR/files-6.18/drivers/pci/controller/pcie-realtek.c"
+# On-board RTL8192ER WiFi (PCIe port0) re-enabled 2026-12-16:
+# keep phy-rtk-pcie.c overlay (the PHY needs the gen1x1/REGMAP_ENDIAN_BIG fix
+# to link at 2.5GHz); PCIe config symbols stay enabled in config-6.18.
 
 # Our files-6.18/drivers/watchdog/realtek_otto_wdt.c overlay already contains
 # the upstream v7.x otto-wdt changes (PHASE2 underflow fix, clock enable,
@@ -104,17 +104,49 @@ for s in CONFIG_REALTEK_OTTO_WDT CONFIG_WATCHDOG_CORE; do append_cfg "$s"; done
 # reset key input device). All three parents must be enabled.
 for s in CONFIG_GPIOLIB CONFIG_INPUT_KEYBOARD CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
 
+# On-board RTL8192ER 2.4G WiFi (PCIe port0), brought up 2026-12-16.
+# WiFi is enabled as OpenWrt kmod packages (kmod-rtl8192ee etc.) selected via
+# config.seed - do NOT hand-enable CFG80211/MAC80211 here: the mac80211 kmod
+# Makefile opens all needed kernel symbols with the correct =m values, and
+# hand-setting =y triggers non-interactive syncconfig "(NEW)" failures.
+
 disable_cfg() {
   local sym="$1"
   if grep -qE "^${sym}=" "$CFGFILE"; then
     sed -i -E "s/^${sym}=.*$/# ${sym} is not set/" "$CFGFILE"
   fi
 }
-# On-board PCIe WiFi is deliberately disabled: its driver sources
-# (phy-rtk-pcie.c / pcie-realtek.c) are removed above, so the enabling
-# symbols MUST be turned off or the kernel build fails with
-#   No rule to make target 'drivers/phy/realtek/phy-rtk-pcie.o'
-for s in CONFIG_PCIE_REALTEK CONFIG_PHY_RTK_PCIEPHY; do disable_cfg "$s"; done
+# PCIe/WiFi: CONFIG_PCIE_REALTEK + CONFIG_PHY_RTK_PCIEPHY stay enabled for the
+# on-board RTL8192ER. The phy-rtk-pcie.c overlay is present so the kernel
+# builds cleanly (no "No rule to make target phy-rtk-pcie.o").
+append_cfg CONFIG_PCIE_REALTEK
+append_cfg CONFIG_PHY_RTK_PCIEPHY
+# CFG80211 exposes new Kconfig symbols; non-interactive syncconfig fails on any
+# un-answered "(NEW)" option, so pin optional ones off explicitly.
+disable_cfg CONFIG_NL80211_TESTMODE
+
+# --- 5b. RTL8192EE kmod definition (not in upstream 6.18) ------------------
+# Upstream dropped the rtl8192ee kmod; add it so kmod-rtl8192ee from
+# config.seed can be selected and OpenWrt handles all kernel config symbols.
+KMODF="$OW/package/kernel/mac80211/realtek.mk"
+if [ -f "$KMODF" ] && ! grep -q 'KernelPackage/rtl8192ee' "$KMODF"; then
+  cat >> "$KMODF" <<'EOF'
+
+define KernelPackage/rtl8192ee
+  $(call KernelPackage/mac80211/Default)
+  TITLE:=Realtek RTL8192EE/RTL8192ER PCIe 2.4G support
+  DEPENDS+= +kmod-rtlwifi-pci
+  FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/realtek/rtlwifi/rtl8192ee/rtl8192ee.ko
+  AUTOLOAD:=$(call AutoProbe,rtl8192ee)
+endef
+
+define KernelPackage/rtl8192ee/description
+ Kernel support for Realtek RTL8192EE/RTL8192ER PCIe wireless (PT952G on-board WiFi)
+endef
+
+$(eval $(call KernelPackage,rtl8192ee))
+EOF
+fi
 
 # --- 6. fstools ext4 identification patch --------------------------------
 mkdir -p "$OW/package/system/fstools/patches"

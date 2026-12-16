@@ -170,6 +170,26 @@ static int otto_wdt_restart(struct watchdog_device *wdev, unsigned long reboot_m
 	/* PT952G: restart runs in atomic context; disable_irq() may sleep. */
 	disable_irq_nosync(ctrl->irq_phase1);
 
+	/* PT952G: reset the on-board RTL8192ER WiFi / PCIe PHY before the SoC
+	 * reset, so a warm reboot sees the same PHY state as a cold boot.
+	 * Historically a soft reboot left the PCIe PHY half-initialised and the
+	 * controller's link-training retry loop deadlocked the bus (system hang).
+	 * This runs in the restart path, just before the chip resets, so the
+	 * brief assert is safe. Use __raw_* accessors: readl/writel byte-swap
+	 * under CONFIG_SWAP_IO_SPACE on this target.
+	 * PCIe PHY power ctrl @ 0x18b21008, PHY_RESET_BIT = BIT(7).
+	 */
+	{
+		void __iomem *phy = ioremap(0x18b21008, 4);
+		if (phy) {
+			u32 pv = __raw_readl(phy);
+			__raw_writel(pv | BIT(7), phy);
+			mdelay(10);
+			__raw_writel(pv & ~BIT(7), phy);
+			iounmap(phy);
+		}
+	}
+
 	/* PT952G: always use SoC hardware reset. The SOFTWARE/CPU modes do not
 	 * reset the whole chip on this board -> busybox reboot() ends in
 	 * "Reboot failed -- System halted" and requires a power cycle.

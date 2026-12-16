@@ -22,3 +22,9 @@ CONFIG_PACKAGE_luci-theme-argon=y
 # 5G dongle management panel (LuCI menu + socat port forward)
 CONFIG_PACKAGE_luci-app-5gpanel=y
 CONFIG_PACKAGE_socat=y
+# On-board RTL8192ER 2.4G WiFi (PCIe port0): AP mode userspace
+CONFIG_PACKAGE_kmod-rtl8192ee=y
+CONFIG_PACKAGE_kmod-rtlwifi=y
+CONFIG_PACKAGE_kmod-rtlwifi-pci=y
+CONFIG_PACKAGE_iw=y
+CONFIG_PACKAGE_wpad-basic-mbedtls=y
