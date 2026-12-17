@@ -18,6 +18,14 @@ EHCI=18021200.usb
 EHCI_DRV=/sys/bus/platform/drivers/ehci-platform
 MAX_REBIND=6           # cap rebind attempts to avoid an endless loop
 INTERVAL=5             # seconds between checks
+# Measured real enumeration window (ops/tmp/replug_monitor.txt): the Unisoc
+# dongle is a USB gadget that re-enumerates in two stages -- OHCI full-speed
+# (1782:4d00 Gadget Serial) -> disconnect -> EHCI high-speed (1782:4038 RNDIS),
+# taking ~30s from plug to a live usb0. A rebind shorter than this CUTS the
+# transition short and leaves the dongle stuck. So after each rebind we must
+# wait a full window WITHOUT touching the controller again.
+ENUM_WINDOW=40          # seconds to wait after a rebind (covers the ~30s switch)
+ENUM_POLL=3             # check interval inside the window
 
 log() { logger -t "$LOG_TAG" "$*"; }
 
@@ -66,9 +74,11 @@ rebind_ehci() {
 }
 
 watch_loop() {
-	local rebinds=0 dev
-	# Give boot/hotplug a chance to settle before we interfere.
-	sleep 15
+	local rebinds=0 dev waited
+	# Give boot/hotplug a chance to settle before we interfere. The dongle can
+	# take ~30s to finish its own two-stage enumeration on a cold boot, so do
+	# NOT rebind during this initial grace period -- that would cut it short.
+	sleep 35
 	while :; do
 		dev=$(find_usbnet)
 		if [ -n "$dev" ]; then
@@ -77,11 +87,23 @@ watch_loop() {
 			sleep "$INTERVAL"
 			continue
 		fi
-		# No usbnet device: try one EHCI rebind to trigger re-enumeration.
+		# No usbnet device: try one EHCI rebind, then WAIT OUT the full
+		# enumeration window (40s) without touching the controller again.
+		# Polling inside the window lets us bind usb0 the moment it appears.
 		if [ "$rebinds" -lt "$MAX_REBIND" ]; then
 			rebind_ehci
 			rebinds=$((rebinds + 1))
-			sleep 8   # wait for enumeration + self-reset sequence
+			waited=0
+			while [ "$waited" -lt "$ENUM_WINDOW" ]; do
+				sleep "$ENUM_POLL"
+				waited=$((waited + ENUM_POLL))
+				dev=$(find_usbnet)
+				if [ -n "$dev" ]; then
+					bind_wwan "$dev"
+					log "usb0 appeared ${waited}s after rebind #$rebinds"
+					break
+				fi
+			done
 		else
 			# Rebind cap reached; the dongle likely needs a real power cycle.
 			[ "$rebinds" -eq "$MAX_REBIND" ] && {
