@@ -24,3 +24,13 @@ ops/scripts/break_loop.ps1
 ops/scripts/login_step.ps1
 id_pt952g*
 __pycache__/
+
+# One-off investigation artifacts: logs, captures, temp scripts, scratch builds.
+# These are reproducibility/debug leftovers, not part of the deliverable project.
+ops/tmp/
+ops/logs/
+ops/reverse/
+# Scratch split firmware under ops/build (the real sysupgrade.bin is already ignored)
+ops/build/ext4-split/
+# Do not track an embedded third-party git checkout as a gitlink
+*.git

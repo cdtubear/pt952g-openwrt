@@ -147,11 +147,10 @@ wsl -d Ubuntu-D -u root bash /mnt/d/project/laipu/_deploy/getk5.sh
 - `rtl960x/config.seed` —— 4 行：`TARGET_realtek` / `_rtl960x` / `DEVICE_yhtc_pt952g` / `CCACHE`
 - `rtl960x/patches/` —— DSA、内核 config、fstools 三个补丁
 
-**死档案（EN7526FU 误判期留下，勿参考、勿套用）**
+**死档案（EN7526FU 误判期留下，已于 2026-12-17 从仓库删除）**
 
-- `dts/en7526f_youhua_pt952g.dts`、`openwrt.config`、`files/`、`device_snippet.mk`
-- `patches/econet-eth/*`、`patches/kernel/916-phy-en7528-*`、`patches/openwrt/pr*.patch`
-- 这些对应的是 `econet/en751221` 平台，与真机 RTL9607C 无关；只作历史留档。
+- 曾有 `dts/en7526f_youhua_pt952g.dts`、`openwrt.config`、`device_snippet.mk`、`patches/econet-eth/*`、`patches/kernel/916/917-*`、`patches/openwrt/pr*.patch`、`docs/legacy-en7526fu-bringup.md`
+- 这些对应 `econet/en751221` 平台，与真机 RTL9607C 无关；因 fork 脱离已全部清理，不再出现在仓库中。
 
 ---
 
