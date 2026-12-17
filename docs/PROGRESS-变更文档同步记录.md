@@ -50,7 +50,7 @@
 - **第二次 reboot（写入数据后）**：`mount_root: failed to mount -t jffs2 /dev/mtdblock8 /tmp/overlay: I/O error` + `jffs2: cannot read OOB for EB at 00000000 ... error -77` → 退回 tmpfs；串口验证 `persist_test.txt` = LOST、firewall 退回 `'wan' 'wan6'`、wwan 无 device。**配置全部丢失，持久化失败**。
 - **结论**：jffs2 在这颗 SPI-NAND 上**写入数据后再启动必坏**（擦除只管第一次空 fs）。文档旧结论「jffs2 必然 -77，改用 ext4」正确。之前"擦除即可"判断作废。
 - **附带发现**：overlay 异常时 dropbear 未启动（SSH banner 空、TCP 22 accept 但不发 banner），但串口 root shell 正常（自动登录）。设备未变砖。
-- **下一步（进行中，任务#89）**：真正实现 ext4 overlay——顶层补 `CONFIG_KERNEL_EXT4_FS=y`/`JBD2`/`MBCACHE`（此前只有 POSIX_ACL/SECURITY 子选项无主符号，内核 `.config` 仍 `# CONFIG_EXT4_FS is not set`）+ 启用 e2fsprogs(mkfs.ext4) + preinit 首次格式化 mtdblock8 为 ext4 + fstools `100-mtd-identify-ext4.patch`（已能识别 ext4 magic 0xef53）→ 重编刷入 → 验证 `/overlay` 为 ext4 且配置重启持久。
+- **当时的下一步（任务#89，✅ 已于 12-17 13:00 完成）**：实现 ext4 overlay——顶层补 `CONFIG_KERNEL_EXT4_FS=y`/`JBD2`/`MBCACHE` + 启用 e2fsprogs + preinit 格式化 mtd8 + fstools `100-mtd-identify-ext4.patch`。**注**：该段提出的 `CONFIG_KERNEL_EXT4_FS` 符号后来证明非法（被 oldconfig 丢弃），最终改用 kmod-fs-ext4 包注入 + generic config `=y` + v5.1 env-flag 检测方案完成，详见文首"ext4 攻坚结案"。
 
 ### 🔧 ext4 overlay 攻坚进展（10:00-10:48）
 - **配置层根因厘清**：`CONFIG_KERNEL_EXT4_FS` 不是合法 OpenWrt 符号（Config-kernel.in 只有 POSIX_ACL/SECURITY 子选项），`make oldconfig` 会删掉 → ext4 一直没进内核。正确做法两条：①顶层启用 `CONFIG_PACKAGE_kmod-fs-ext4=y`（KCONFIG=`CONFIG_EXT4_FS`+`CONFIG_JBD2`，经 package-metadata 注入）；②`target/linux/generic/config-6.18` 直接改 `CONFIG_EXT4_FS=m` + `CONFIG_USB_SUPPORT=y`（USB 也靠这个持久，因 `CONFIG_KERNEL_USB_SUPPORT` 同样非法）。NEW 选项 `PHY_RTK_RTD_USB2PHY/USB3PHY` 也在 generic config 显式 not set 固化。
