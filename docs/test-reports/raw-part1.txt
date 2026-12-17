@@ -1,0 +1,425 @@
+<stdin>:16: SyntaxWarning: invalid escape sequence '\|'
+
+##### T1 固件身份/版本 #####
+_______                     ________        __
+ |       |.-----.-----.-----.|  |  |  |.----.|  |_
+ |   -   ||  _  |  -__|     ||  |  |  ||   _||   _|
+---RELEASE---
+DISTRIB_ID='OpenWrt'
+DISTRIB_RELEASE='SNAPSHOT'
+DISTRIB_REVISION='r0-58b362c'
+DISTRIB_TARGET='realtek/rtl960x'
+DISTRIB_ARCH='mips_24kc'
+DISTRIB_DESCRIPTION='OpenWrt SNAPSHOT r0-58b362c'
+DISTRIB_TAINTS='no-all'
+---UPTIME---
+107.55 342.77
+---DATE---
+Wed Dec 16 08:12:27 CST 2026
+
+##### T2 内核/架构 #####
+Linux OpenWrt 6.18.67 #0 SMP Wed Dec 16 00:07:22 2026 mips GNU/Linux
+---CPU---
+
+##### T3 内存 #####
+total        used        free      shared  buff/cache   available
+Mem:         247036       35972      191520         520       19544      176456
+Swap:             0           0           0
+---LOAD---
+0.74 0.37 0.14 1/106 5609
+
+##### T4 存储分区 #####
+Filesystem                Size      Used Available Use% Mounted on
+/dev/root                 5.8M      5.8M         0 100% /rom
+tmpfs                   120.6M    520.0K    120.1M   0% /tmp
+tmpfs                     4.0K         0      4.0K   0% /tmp/.ujail
+/dev/mtdblock8           15.3M     63.0K     14.0M   0% /overlay
+overlayfs:/overlay       15.3M     63.0K     14.0M   0% /
+tmpfs                   512.0K         0    512.0K   0% /dev
+---MTD---
+dev:    size   erasesize  name
+mtd0: 000c0000 00020000 "boot"
+mtd1: 00020000 00020000 "u-boot-env"
+mtd2: 00020000 00020000 "u-boot-env2"
+mtd3: 00b00000 00020000 "config"
+mtd4: 00800000 00020000 "k0"
+mtd5: 01780000 00020000 "r0"
+mtd6: 00800000 00020000 "k1"
+mtd7: 01780000 00020000 "rootfs"
+mtd8: 011c0000 00020000 "rootfs_data"
+mtd9: 03000000 00020000 "osgi"
+mtd10: 08000000 00020000 "app"
+
+##### T5 overlay类型/build-id #####
+/dev/mtdblock8 /overlay ext4 rw,noatime 0 0
+---BID_FILE---
+496c20958ebec651
+---BID_ENV---
+pt952g_ext4_done=1
+pt952g_ext4_size=18612224
+pt952g_ext4_bid=49620958b651
+
+##### T6 启动分区/bank #####
+sw_commit=1
+sw_tryactive=2
+sw_active=1
+---BOOT---
+[    0.000000] printk: legacy bootconsole [early0] enabled
+[    0.000000] printk: legacy bootconsole [ns16550a0] enabled
+[    0.000000] Kernel command line: console=ttyS0,115200 earlycon reboot=cold
+[    0.861447] printk: legacy bootconsole [early0] disabled
+[    0.874108] printk: legacy bootconsole [ns16550a0] disabled
+
+##### T7 USB物理枚举 #####
+DEVICES---
+1-0:1.0
+2-0:1.0
+usb1
+usb2
+VIDPID---
+SPEED---
+DRIVER---
+
+##### T8 5G接口状态 #####
+IFSTATUS---
+{
+	"up": false,
+	"pending": false,
+	"available": false,
+	"autostart": true,
+	"dynamic": false,
+	"proto": "dhcp",
+	"device": "usb0",
+	"data": {
+		
+	},
+	"errors": [
+		{
+			"subsystem": "interface",
+			"code": "NO_DEVICE"
+		}
+	]
+}
+USB0---
+ADDR---
+
+##### T9 路由/DNS #####
+ROUTES---
+192.168.5.0/24 dev switch.1 scope link  src 192.168.5.1 
+RESOLV_AUTO---
+RESOLV_CONF---
+search lan
+nameserver 127.0.0.1
+nameserver ::1
+
+##### T10 网关连通 #####
+PING_GW---
+PING 192.168.9.1 (192.168.9.1): 56 data bytes
+ping: sendto: Network unreachable
+ARP---
+ip: can't find device 'usb0'
+
+##### T11 公网连通(插卡后重点) #####
+PING_IP---
+PING 223.5.5.5 (223.5.5.5): 56 data bytes
+ping: sendto: Network unreachable
+PING_QQ---
+PING 119.29.29.29 (119.29.29.29): 56 data bytes
+ping: sendto: Network unreachable
+NSLOOKUP---
+
+** server can't find baidu.com: REFUSED
+
+** server can't find baidu.com: REFUSED
+
+NSLOOKUP2---
+nslookup: can't connect to remote host (223.5.5.5): Network unreachable
+
+##### T12 LAN接口/DHCP服务 #####
+LAN_IF---
+8: switch.1@switch: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000
+    inet 192.168.5.1/24 brd 192.168.5.255 scope global switch.1
+DHCP_CFG---
+dhcp.lan.interface='lan'
+dhcp.lan.ignore='0'
+dhcp.lan.start='100'
+dhcp.lan.limit='150'
+dhcp.lan.leasetime='12h'
+LEASES---
+1797423076 00:e0:4c:68:01:c9 192.168.5.172 DESKTOP-19OFO0L 01:00:e0:4c:68:01:c9
+DHCPD_PROC---
+2
+
+##### T13 LAN客户端连通 #####
+PING_PC---
+--- 192.168.5.172 ping statistics ---
+5 packets transmitted, 5 packets received, 0% packet loss
+round-trip min/avg/max = 1.749/1.824/1.911 ms
+
+##### T14 防火墙/NAT #####
+FW_STATUS---
+active with no instances
+ZONES---
+firewall.@zone[0].name='lan'
+firewall.@zone[0].network='lan'
+firewall.@zone[1].name='wan'
+firewall.@zone[1].network='wan' 'wan6' 'wwan'
+firewall.@forwarding[0].src='lan'
+firewall.@forwarding[0].dest='wan'
+firewall.@rule[0].name='Allow-DHCP-Renew'
+firewall.@rule[0].src='wan'
+firewall.@rule[1].name='Allow-Ping'
+firewall.@rule[1].src='wan'
+firewall.@rule[2].name='Allow-IGMP'
+firewall.@rule[2].src='wan'
+NFT_MASQ---
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		meta nfproto ipv4 oifname "usb0" ct state invalid counter packets 0 bytes 0 drop comment "!fw4: Prevent NAT leakage"
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+FW_RELOAD_COUNT---
+1
+
+##### T15 WiFi/PCIe移除验证 #####
+PCI_DEVICES---
+WIFI_MODULES---
+NONE
+WIRELESS_CFG---
+ls: /etc/config/wireless: No such file or directory
+PCI_DTS---
+checked in build
+
+##### T16 5gpanel/socat #####
+TAB---
+1
+MENU---
+luci-app-5gpanel.json
+SOCAT_CNT---
+2
+SOCAT_PROC---
+ 2377 root      1320 S    socat TCP-LISTEN:8080,fork,reuseaddr TCP:192.168.9.1:80
+ 2378 root      1320 S    socat TCP-LISTEN:9528,fork,reuseaddr TCP:192.168.9.1:9527
+FORWARD_INIT---
+0
+
+##### T17 守护脚本 #####
+PROC---
+ 2305 root      1552 S    {S95pt952g-wwan-} /bin/sh /etc/rc.common /etc/rc.d/S95pt952g-wwan-watch boot
+ 5767 root      1436 S    ash -c echo PROC---; ps w | grep "[w]wan-watch"; echo AUTOSTART---; ls /etc/rc.d/ | grep wwan-watch; echo
+AUTOSTART---
+K10pt952g-wwan-watch
+S95pt952g-wwan-watch
+LOG_LAST---
+Wed Dec 16 08:12:08 2026 user.notice pt952g-wwan-watch: EHCI rebind (simulate re-plug)
+Wed Dec 16 08:12:18 2026 user.notice pt952g-wwan-watch: EHCI rebind (simulate re-plug)
+Wed Dec 16 08:12:26 2026 user.notice pt952g-wwan-watch: EHCI rebind x6 failed; dongle needs physical power-cycle
+
+##### T18 USB启动期完整日志 #####
+[    0.473169] rtl960x-usb: phy replay scheduled
+[    3.047880] rtl960x-usb: phy run start, ip_sel=00000002 new=00000010
+[    3.055000] rtl960x-usb: ip_sel=44003887
+[    3.059429] rtl960x-usb: new_ip_sel 00000010 -> 22000030
+[    3.065354] rtl960x-usb: usb3_phy_ctrl 18000000 -> 00000000
+[    3.076592] rtl960x-usb: port @212a4 ext=140300 ext+00=f002cc11 +08=00010000 +0c=00000000 +10=306a306a utmi=00100000
+[    3.088365] rtl960x-usb: ext+10 306a306a -> 306a304a
+[    3.119944] rtl960x-usb: 0/36 reg=f4 utmi=9b3f0000
+[    3.179368] rtl960x-usb: 9/36 reg=e0 utmi=e33e0200
+[    3.238807] rtl960x-usb: 18/36 reg=f0 utmi=fc3f0200
+[    3.298372] rtl960x-usb: 27/36 reg=e0 utmi=253e0200
+[    3.351886] rtl960x-usb: port done, utmi=9b3f0200
+[    3.378174] rtl960x-usb: readback f4=9b e0=e3 e7=91
+[    3.393623] rtl960x-usb: hcreset OK after 0ms, usbcmd=00080b00 usbsts=00001000
+[    3.401708] rtl960x-usb: ehci[21200]=01000010
+[    3.406566] rtl960x-usb: ehci[21204]=00001111
+[    3.411436] rtl960x-usb: ehci[21208]=0000a016
+[    3.416289] rtl960x-usb: ehci[2120c]=00000000
+[    3.421166] rtl960x-usb: ehci[21210]=00080b00
+[    3.426023] rtl960x-usb: ehci[21214]=00001000
+[    3.430892] rtl960x-usb: ehci[21218]=00000000
+[    3.435746] rtl960x-usb: ehci[2121c]=00000000
+[    3.440619] rtl960x-usb: ehci[21220]=00000000
+[    3.445470] rtl960x-usb: phy run done
+[    4.282624] usbcore: registered new interface driver usbfs
+[    4.289022] usbcore: registered new interface driver hub
+[    4.295062] usbcore: registered new device driver usb
+[    4.351205] ehci-platform 18021200.usb: EHCI Host Controller
+[    4.357616] ehci-platform 18021200.usb: new USB bus registered, assigned bus number 1
+[    4.408029] ehci-platform 18021200.usb: irq 29, io mem 0x18021200
+[    4.427785] ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
+[    4.436019] hub 1-0:1.0: USB hub found
+[    4.440469] hub 1-0:1.0: 1 port detected
+[    4.458817] ohci-platform 18020200.usb: Generic Platform OHCI controller
+[    4.466342] ohci-platform 18020200.usb: new USB bus registered, assigned bus number 2
+[    4.475357] ohci-platform 18020200.usb: irq 29, io mem 0x18020200
+[    4.543052] hub 2-0:1.0: USB hub found
+[    4.547597] hub 2-0:1.0: 1 port detected
+[    4.561548] usbcore: registered new interface driver usb-storage
+[   15.622592] usbcore: registered new interface driver cdc_acm
+
+##### T19 EHCI PORTSC寄存器 #####
+[  193.228328] usbpoke: 21224 = 00a02203
+OHCI---
+[  194.258352] usbpoke: 20224 = 00000000
+
+##### T20 当前时间/uptime #####
+Wed Dec 16 08:13:54 CST 2026
+195.14 688.12
+USB_DEVICES---
+1-0:1.0
+1-1
+1-1:1.0
+1-1:1.1
+1-1:1.2
+1-1:1.3
+1-1:1.4
+1-1:1.5
+1-1:1.6
+1-1:1.7
+1-1:1.8
+1-1:1.9
+2-0:1.0
+usb1
+usb2
+WWAN---
+	"up": true,
+	"l3_device": "usb0",
+USB0---
+    inet 192.168.9.2/24 brd 192.168.9.255 scope global usb0
+DMESG_USB---
+[   65.960865] usb usb1: USB disconnect, device number 1
+[   76.211567] usb usb1: USB disconnect, device number 1
+[   86.439945] usb usb1: USB disconnect, device number 1
+[   96.742993] usb usb1: USB disconnect, device number 1
+[  194.977749] usb 2-1: new full-speed USB device number 2 using ohci-platform
+[  198.502901] usb 2-1: USB disconnect, device number 2
+[  217.027755] usb 1-1: new high-speed USB device number 3 using ehci-platform
+[  217.207144] rndis_host 1-1:1.0 usb0: register 'rndis_host' at usb-18021200.usb-1, RNDIS device, b6:c7:7b:4f:b5:a5
+等待 5G 注册网络(20s)...
+
+##### T21 网关+公网(插卡后) #####
+GW---
+64 bytes from 192.168.9.1: seq=2 ttl=64 time=1.600 ms
+64 bytes from 192.168.9.1: seq=3 ttl=64 time=1.326 ms
+ping: sendto: Network unreachable
+PUB_IP---
+PING 223.5.5.5 (223.5.5.5): 56 data bytes
+ping: sendto: Network unreachable
+DNS---
+Address:	127.0.0.1:53
+
+** server can't find baidu.com: REFUSED
+
+** server can't find baidu.com: REFUSED
+
+HTTP---
+HTTP_OK
+
+##### T22 5G模块网络状态 #####
+ROUTES---
+default via 192.168.9.1 dev usb0  src 192.168.9.2  metric 10 
+192.168.5.0/24 dev switch.1 scope link  src 192.168.5.1 
+192.168.9.0/24 dev usb0 scope link  metric 10 
+RESOLV---
+# Interface wwan
+nameserver 192.168.9.1
+WWAN_FULL---
+	"up": true,
+		"addresses",
+	"dns_metric": 0,
+	"ipv4-address": [
+			"address": "192.168.9.2",
+	"ipv6-address": [
+	"dns-server": [
+	"dns-search": [
+		"ipv4-address": [
+		"ipv6-address": [
+		"dns-server": [
+		"dns-search": [
+
+##### T23 HTTP真实性验证 #####
+BAIDU_TITLE---
+<!DOCTYPE html>
+<!--STATUS OK--><html> <head><meta http-equiv=content-type content=text/html;charset=utf-8><meta http-equiv=X-UA-Compatible content=IE=Edge><meta content=always name=referrer><link rel=stylesheet type=text/css href=http://s1.bdstatic.com/r/www/cache/bdorz/baidu.min.css><title>百度
+HTTP_CODE---
+  HTTP/1.1 200 OK
+QQ---
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <title>腾讯网</title>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=Edg
+
+##### T24 DNS诊断 #####
+DIG_DIRECT---
+Address: 110.242.74.102
+Name:	baidu.com
+Address: 111.63.65.103
+
+Non-authoritative answer:
+
+DIG_GW---
+Address: 111.63.65.103
+Name:	baidu.com
+Address: 111.63.65.247
+
+Non-authoritative answer:
+
+DNSMASQ_STATUS---
+running
+LOCAL_RESOLV---
+search lan
+nameserver 127.0.0.1
+nameserver ::1
+
+##### T25 curl/https #####
+HTTPS_TEST---
+<!DOCTYPE html>
+<!--STATUS OK--><html> <head><meta http-equiv=content-type content=text/html;charse
+
+##### T26 5gpanel转发实测 #####
+LISTEN---
+tcp        0      0 0.0.0.0:9528            0.0.0.0:*               LISTEN      2378/socat
+tcp        0      0 0.0.0.0:8080            0.0.0.0:*               LISTEN      2377/socat
+VIA_8080---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <title>Mobile router</title>
+    <script type="text/javascript" src="../js/config.js"></script>
+    
+    <link rel="style
+VIA_9528---
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!-- 移动端viewport优化：禁止缩放、适配刘海屏 -->
+  <meta name="viewport" content="width=device-width, initial-sca
+
+##### T27 固件版本(v1/v2 bug修复?) #####
+WATCHDOG_LOGIC---
+0
+SOCAT_LOGIC---
+0
+FW_RELOAD---
+27
+
+##### T28 LAN端到端上网(模拟客户端) #####
+从LAN侧wget---
+<!DOCTYPE html>
+<!--STATUS OK--><html> <head><meta http-equiv=content-type cont
+NAT状态---
+1
+
+##### T29 LED/按键(如有) #####
+LED---
+led-0
+led-1
+led-2
+led-3
+led-4
+按键---
