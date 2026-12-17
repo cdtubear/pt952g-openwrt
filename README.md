@@ -2,11 +2,12 @@
 
 > ## 🟢 当前状态（2026-12-17 18:10）：设备正常运行，4G 棒稳定联网，5G 网页已删
 >
-> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **4g**（`ops/build/openwrt-pt952g-4g.bin`，md5 `9543394f`，9.7MB）。WiFi/PCIe 已移除；ext4 overlay 保留；**5gpanel 网页已删除**。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **4g-exfat**（`ops/build/openwrt-pt952g-4g-exfat.bin`，md5 `928c7f6f`）。WiFi/PCIe 已移除；ext4 overlay 保留；**5gpanel 网页已删除**；**U盘/SD卡(exFAT)自动挂载已支持**。
 > **WWAN**：ZTE 4G 棒（`19d2:0581` RNDIS）经**带电 USB HUB** 稳定连接：eth1=`192.168.10.100`、wwan up。开机靠 hotplug + 轻量绑定兜底自动连接。
 > **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`。
 >
 > ### ✅ 2026-12-17 关键进展
+> - **✅ U盘/SD卡 exFAT 支持（18:45）**：HUB 上的 SD 卡（62.9GB，exFAT）原挂载不了（无驱动），补 `kmod-fs-exfat`+`blkid`+自动挂载脚本（hotplug+开机兜底）。实测开机自动挂 `/mnt/usb-sdb1`，4.15GB 等文件可读、可写。
 > - **✅ 删除 5G 随身 WiFi 网页（18:10）**：按用户要求删除整个 `luci-app-5gpanel`（菜单/tab JS/socat 转发/ACL）+ `socat` 包。固件验证 5gpanel/socat 残留 0，LuCI/Argon/中文保留。
 > - **✅ 开机 WWAN 绑定兜底**：加 `pt952g-wwan-bind`（rc.local 启动，轮询 90s，只绑定不 rebind），解决开机早期 hotplug 事件丢失导致 wwan NO_DEVICE。刷机后开机实测自动连上 eth1，无需手动。
 > - **🎉 WWAN 从 5G 换 4G 棒（17:57）**：用户放弃 Unisoc 5G 棒（断电后 USB 接口不激活，软件无解），改插 ZTE 4G 棒。**4G 棒直连 EHCI 会每 3-12 秒自复位；插带电 USB HUB 后稳定**（实测 40 秒掉线=0、IP 持续、wwan up）。**已删除 5G 专用守护脚本**（rebind 逻辑对 4G 有害）。
