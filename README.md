@@ -1,15 +1,15 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🔴 当前状态（2026-12-17 11:10）：设备宕机待断电恢复；USB 已修复；三项(PON)按需求不做
+> ## 🟢 当前状态（2026-12-17 13:00）：设备正常运行，ext4 overlay 持久化已解决
 >
-> **⚠️ 设备现状**：2026-12-17 10:37 刷入 ext4-v2 固件后**内核死锁**（ping 不通、串口静默、Ctrl-C/看门狗全无效），**需物理断电恢复**；用户当前无法断电。bank A 原厂未动，串口 COM16 保底。恢复后优先验证 v2，不行退回已验证稳定的 `ops/build/openwrt-pt952g-usbfix.bin`。
->
-> **管理 IP**：`192.168.5.1`；PC 侧需静态 IP `192.168.5.100/24` + **临时关 Windows 防火墙**才能通（见 PROGRESS 台账）。SSH `root/password`，LuCI Argon + zh_cn。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，ext4 overlay 固件 **v5.1**（`ops/build/openwrt-pt952g-ext4-v51.bin`，md5 `016352fb`）已刷入并验证。LAN 正常、SSH/LuCI 可用。
+> **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙。SSH `root/password`，LuCI Argon + zh_cn。
 >
 > ### ✅ 2026-12-17 关键进展
-> - **5G 随身 WiFi「网络设备不存在」根因已定位并修复**：不是启动慢，是固件漏编 USB host controller（`config.seed` 只有 rndis/cdc 协议、缺 `kmod-usb2/core/ohci`）。已补回并编译 `openwrt-pt952g-usbfix.bin` 刷入验证：`usbcore`/`ehci`/`ohci` 全加载，重插 5G 后 `usb0` 生成、DHCP 拿 `192.168.9.2`、ping 网关通。配置已固化进 `config.seed`。
-> - **5G 冷启动晚到 = 设备物理特性，软件无解**：实测 4 种手段（PHY 重放/控制器重绑/force-disconnect/寄存器）均无法唤醒未枚举设备，原厂无 VBUS GPIO 控制。**冷启动后需物理重插一次 5G**，之后 hotplug 自动绑定 wwan。
-> - **ext4 overlay 攻坚中**：jffs2 写入后必坏（`error -77`），需 ext4；已编译 ext4-v2（含 kmod-fs-ext4 + e2fsprogs + 动态块数格式化脚本），手动验证 `mkfs.ext4` + `mount ext4` 成功，但刷入后死锁（见上）。
+> - **ext4 overlay 持久化彻底解决**：jffs2 `error -77` / tmpfs overlay / 配置重启丢失 全部解决。写入标记 → reboot → 标记保留（铁证）。方案：preinit v5.1 脚本用 U-Boot env flag（`pt952g_ext4_done` + `pt952g_ext4_size` 绑定分区大小）判断格式化时机；ext4 编译进内核。详见 PROGRESS 台账"ext4 攻坚结案"。
+> - **5G 随身 WiFi「网络设备不存在」根因已定位并修复**：固件漏编 USB host controller（`config.seed` 缺 `kmod-usb2/core/ohci`）。已补回并验证：usb0 生成、DHCP `192.168.9.2`、ping 网关通。已固化进 `config.seed`。
+> - **5G 冷启动晚到 = 设备物理特性，软件无解**：实测 4 种手段均无效，原厂无 VBUS GPIO 控制。**冷启动后需物理重插一次 5G**，之后 hotplug 自动绑定 wwan。
+> - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`），独立仓库 `cdtubear/pt952g-openwrt`。
 >
 > ### 🚫 按用户需求明确不做（2026-12-17 确认）
 > **GPON 光口 / OMCI / VoIP 三项均不做**。开源调研结论：OMCI 有成熟开源可移植、GPON 有同家族(非 RTL9607C)实现需重写驱动、VoIP 的 FXS 硬件驱动零开源——但均超出当前需求范围，仅存档不实施。详见 `docs/PT952G-完整适配计划.md`。
@@ -28,7 +28,7 @@
 >
 > ### ⚠️ 遗留问题（未解决）
 > 1. **link 偶发失败**：冷启动有时 link UP（0x...11）、有时失败（0x...43），PHY 时序不稳。当前设备可能是失败态，需断电冷启动恢复。
-> 2. **`wifi up` 触发重启 + 配置丢失**：根因已明确为 jffs2 overlay 写入后损坏（`error -77`），非 WiFi 本身。修复方向是 ext4 overlay（进行中，见上方），ext4 持久化后此项应消失。
+> 2. **`wifi up` 触发重启 + 配置丢失**：根因为 jffs2 overlay 写入损坏（`error -77`），非 WiFi 本身。已随 ext4 overlay 持久化修复完成（v5.1，配置跨 reboot 保留）。
 >
 > 详见 `docs/PT952G-WiFi逆向分析笔记.md` 第八节 + `docs/PROGRESS-变更文档同步记录.md`。
 >
@@ -281,9 +281,8 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 - [x] **IP 迁移**：192.168.1.1 → 192.168.5.1
 
 ### 当前进行中（按优先级）
-- [ ] **P0 设备恢复**：物理断电冷启动（当前宕机），验证 ext4-v2；失败则退回 usbfix 固件
-- [ ] **P0 ext4 overlay 持久化**：验证 preinit 格式化 + `/overlay` 挂 ext4 + 配置重启不丢（牵连 wifi up 丢配置）
-- [ ] **P1 5G 冷启动晚到**：已确认软件无解，接受"冷启动后物理重插一次"（非待修 bug）
+- [x] **设备恢复 + ext4 overlay 持久化**：✅ 12-17 13:00 完成。v5.1 固件验证通过，标记跨 reboot 保留，`/overlay` 为 ext4。固件 `ops/build/openwrt-pt952g-ext4-v51.bin`
+- [x] **5G 冷启动晚到**：已确认软件无解（设备物理特性），接受"冷启动后物理重插一次"（非待修 bug）
 
 ### 明确不做（2026-12-17 用户确认）
 - [ ] ~~GPON 光口 / OMCI / VoIP~~ — **按需求不做**，开源调研结论存档于 `docs/PT952G-完整适配计划.md`
@@ -294,7 +293,7 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 - [ ] **`/proc/usbpoke` 加防护**：`r` 个数硬上限 64
 - [ ] 把 USB PHY 回放整理成独立 `phy` 驱动（可选，便于上游化）
 
-> 注：旧待办中"overlay 实际用 ext4 不影响"是**错误结论**——实测 jffs2 写入后必坏、ext4 从未固化进固件，正确方向见上方 P0。
+> 注：旧待办中"overlay 实际用 ext4 不影响"是**错误结论**——实测 jffs2 写入后必坏、ext4 从未固化进固件；现已用 v5.1 方案彻底解决（见上方 ✅）。
 
 ---
 

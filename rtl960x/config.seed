@@ -38,7 +38,9 @@ CONFIG_PACKAGE_kmod-rtlwifi-pci=y
 CONFIG_PACKAGE_iw=y
 CONFIG_PACKAGE_wpad-basic-mbedtls=y
 # --- ext4 writable overlay (jffs2 gives ECC error -77 on this SPI-NAND) ---
-# preinit/79_pt952g_ext4_overlay formats mtd8 as ext4 on first boot; fstools
-# patch detects ext4 magic; these two packages provide ext4.ko + mkfs.ext4.
-CONFIG_PACKAGE_kmod-fs-ext4=y
+# ext4 + jbd2 are BUILT INTO the kernel (CONFIG_EXT4_FS=y / CONFIG_JBD2=y in
+# rtl960x/patches/config-6.18), NOT a kmod -- do NOT enable kmod-fs-ext4 here
+# (would inject CONFIG_EXT4_FS=m and conflict with the built-in one).
+# Only e2fsprogs is needed: provides mkfs.ext4 for preinit/79_..._overlay.
+# CONFIG_PACKAGE_kmod-fs-ext4 is not set
 CONFIG_PACKAGE_e2fsprogs=y

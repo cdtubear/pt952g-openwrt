@@ -1,13 +1,24 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 11:10，读本文档先看这里）
+## 📌 当前总览（2026-12-17 13:00，读本文档先看这里）
 
-- **设备状态**：⚠️ **宕机待断电**——10:37 刷 ext4-v2 后内核死锁（ping/串口/看门狗全无效），用户暂无法断电。bank A 原厂未动、串口 COM16 保底；恢复后优先验 v2，失败退回 `openwrt-pt952g-usbfix.bin`。
-- **已完成**：USB host 驱动缺失回归修复（5G "网络设备不存在"真因）、5G RNDIS 数据链路打通（usb0+DHCP+网关通）、PCIe/WiFi 硬件层打通、LAN 打通、IP 5.1 迁移。
-- **进行中**：ext4 overlay 持久化（jffs2 写入必坏 `error -77`；ext4-v2 已编译、手动验证 mkfs/mount 成功、刷入后死锁待恢复验证）。
+- **设备状态**：✅ **正常运行**，ext4 overlay 持久化固件 v5.1 已刷入并验证通过（md5 `016352fb`）。
+- **✅ ext4 overlay 持久化已彻底解决**：jffs2 `error -77` / tmpfs overlay / 配置重启丢失 全部解决。写入标记 `/etc/v51_test.txt` → reboot → 标记保留 = 持久化铁证。方案：preinit `79_pt952g_ext4_overlay` v5.1 用 U-Boot env flag（`pt952g_ext4_done`+`pt952g_ext4_size` 绑定 mtd8 分区大小）判断是否需要格式化；ext4 编译进内核（`CONFIG_EXT4_FS=y`）。
+- **已完成**：USB host 驱动缺失回归修复（5G "网络设备不存在"真因）、5G RNDIS 数据链路打通（usb0+DHCP+网关通）、PCIe/WiFi 硬件层打通、LAN 打通、IP 5.1 迁移、ext4 overlay 持久化。
 - **5G 冷启动晚到**：设备物理特性，软件 4 种手段实测无解，冷启动后需物理重插一次——非 bug，不修。
-- **🚫 按需求不做（11:10 用户确认）**：GPON 光口 / OMCI / VoIP 三项均不实施。开源调研结论：OMCI 有成熟开源可移植、GPON 仅同家族(非 RTL9607C)实现需重写驱动、VoIP 的 FXS 硬件驱动零开源——均超范围，仅存档。
-- **PC 刷机前提**：以太网静态 IP `192.168.5.100/24` + 临时关 Windows 防火墙；设备 SSH 因 overlay 异常可能起不来时，走串口 wget（PC 起 `python -m http.server 8899`）。
+- **🚫 按需求不做**：GPON 光口 / OMCI / VoIP 三项均不实施，开源调研结论存档。
+- **GitHub 仓库**：已清理 fork 残留（13 项 EN7526FU/EcoNet）+ 67 项调试产物，已脱离 fork 网络（`fork:false`），独立仓库 `cdtubear/pt952g-openwrt`。
+- **PC 刷机前提**：以太网静态 IP `192.168.5.100/24` + 关 Windows 防火墙；设备 SSH 可用时走 SSH wget，否则串口 wget（PC 起 `python -m http.server 8899`）。
+
+### 🏁 ext4 攻坚结案：检测方法迭代（关键教训）
+让 preinit 只在"首次/分区变化"时格式化 mtd8 一次，尝试了 5 种方法：
+1. **v2 `dd` 读 superblock magic**：❌ mtdblock8 读出全 0（该 NAND 不可靠）→ 每次启动都格式化 → 配置全丢。
+2. **v3 `mount -t ext4 -o ro` 探测**：❌ ext4 当时是模块 `=m`，preinit 未加载；改内建后探测仍失败。
+3. **v4 先 modprobe 再探测**：❌ 探测依旧失败（preinit 阶段 mtdblock 挂载探测不可用）。
+4. **v5 单纯 env flag**：❌ sysupgrade 会改变 mtd8 分区大小（0x01040000→0x01080000），flag 残留但 ext4 数据失效 → 误判跳过 → 退回 tmpfs。
+5. **✅ v5.1 env flag 绑定分区大小**：flag 存 `pt952g_ext4_done=1`+`pt952g_ext4_size=<size>`，两者都匹配才跳过格式化；分区大小变化自动重新格式化一次。**验证：标记跨 reboot 保留。**
+
+最终产物：`ops/build/openwrt-pt952g-ext4-v51.bin`（md5 `016352fb`）= ext4 内建内核 + v5.1 脚本 + mkfs.ext4。
 
 ---
 
