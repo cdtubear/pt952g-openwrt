@@ -1,8 +1,17 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 16:05，读本文档先看这里）
+## 📌 当前总览（2026-12-17 16:35，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-final.bin`（md5 `9fb46c53`），ext4 overlay + 5gpanel tab 版 + 5G 守护脚本全部固化。
+- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-nowifi.bin`（md5 `0f3ff4a0`，9.7MB），**WiFi/PCIe 已按用户要求彻底移除**；ext4 overlay + 5gpanel tab 版 + 5G 守护脚本全部保留。
+- **✅ WiFi/PCIe 彻底移除（16:35）**：用户放弃 WiFi。移除 kmod-rtl8192ee/rtlwifi/iw/wpad + firmware、内核 `CONFIG_PCIE_REALTEK`/`CONFIG_PHY_RTK_PCIEPHY` 改 not set、DTS `&pcie0`/`&pcie0_phy` disabled、apply_all 删除所有 PCIe/WiFi 注入逻辑并新增 `disable_cfg()` 强制关闭（兼容增量构建）。**收益**：消除 PCIe link 随机失败 + 偶发启动死锁（之前 reboot 挂死元凶），固件从 11MB→9.7MB 省 1.3MB。**验证**：启动日志无任何 PCIe/WiFi 打印、`lsmod` WiFi 模块=0、`/sys/bus/pci/devices` 空；USB 5G（ehci/rndis_host）+ 5gpanel tab + 守护脚本 + ext4 overlay 全正常。
+- **存储设计说明（用户问）**：`/overlay` 15.3M（SPI-NAND Flash，持久化配置/软件包）vs `/tmp` 120.6M（RAM tmpfs，临时文件）——嵌入式标准设计，Flash 小而持久、RAM 大而快，合理。需大空间用 extroot。
+- **IPv6 说明（用户问）**：5G RNDIS 只给 IPv4（192.168.9.2），无 DHCPv6-PD 前缀可委派，LAN 下游客户端无法获公网 IPv6（只能 link-local/ULA）。属 5G 设备侧限制。
+
+---
+
+## 📌 历史总览（2026-12-17 16:05）
+
+- **设备状态**：✅ **正常运行**，当时固件 `ops/build/openwrt-pt952g-final.bin`（md5 `9fb46c53`），ext4 overlay + 5gpanel tab 版 + 5G 守护脚本全部固化。
 - **✅ ext4 overlay 持久化已修复（16:05）**：此前 flag 存 mtd8 size，sysupgrade 后 size 不变但数据打乱 → 跳过格式化 → tmpfs。**最终方案**：env flag 改存 overlay BUILD_ID（config.seed+preinit 脚本 md5，apply_all 写入 `/etc/pt952g-overlay-build-id`），新固件 bid 不同强制格式化一次、正常 reboot bid 相同保留数据；sysupgrade 另加 `fw_setenv pt952g_ext4_done 0` 双保险。**验证**：刷机首启 `(re)format mtd8 bid=49620958b651` → ext4 挂载成功；断电重启 `ext4 overlay ready (bid=...), keeping data` → 标记 `/etc/persist_final.txt` 跨重启保留。
 - **✅ 5gpanel tab 切换版已固化进固件**：此前它只在 overlay（tmpfs 重置后丢失/旧版）。根因：我多次 `make` 没同步 package，编译树里是旧 `5gpanel.js`。已手动同步 tab 版（cbi-tabmenu + lazy iframe）进编译树并编进 squashfs，断电重启后验证 `grep cbi-tabmenu` = 1。
 - **🎉 5G 随身 WiFi 自动连接（守护脚本）**：`files/etc/init.d/pt952g-wwan-watch` 编进 squashfs，开机 S95 自启 + rc.local 双保险。开机 15s 后每 5s 轮询：无 usbnet 则 unbind/bind EHCI 模拟重插；usb0 出现则自动绑 wwan+ifup。**验证**：多次 reboot 自动连上（192.168.9.2 + 网关通）；但 16:05 这次断电后 5G 模块进入深度僵死，rebind x6 未唤醒（硬件偶发，需物理重插——软件已尽力，非守护脚本缺陷）。
