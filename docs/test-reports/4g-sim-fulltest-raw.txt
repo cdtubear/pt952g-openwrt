@@ -1,0 +1,427 @@
+<stdin>:16: SyntaxWarning: invalid escape sequence '\|'
+
+##### T01 系统身份/版本 #####
+DISTRIB_RELEASE='SNAPSHOT'
+DISTRIB_DESCRIPTION='OpenWrt SNAPSHOT r0-58b362c'
+---BANNER---
+  _______                     ________        __
+ |       |.-----.-----.-----.|  |  |  |.----.|  |_
+ |   -   ||  _  |  -__|     ||  |  |  ||   _||   _|
+---UPTIME---
+608.32 2245.17
+---DATE---
+Wed Dec 16 08:17:09 CST 2026
+
+##### T02 内核/架构 #####
+Linux OpenWrt 6.18.67 #0 SMP Wed Dec 16 00:07:22 2026 mips GNU/Linux
+---CPU---
+cpu model		: MIPS interAptiv (multi) V2.0
+
+##### T03 内存/负载 #####
+total        used        free      shared  buff/cache   available
+Mem:         247036       36296      189816         572       20924      175416
+Swap:             0           0           0
+---LOAD---
+0.58 0.41 0.20 1/100 10491
+
+##### T04 存储分区 #####
+Filesystem                Size      Used Available Use% Mounted on
+/dev/root                 5.8M      5.8M         0 100% /rom
+tmpfs                   120.6M    572.0K    120.1M   0% /tmp
+tmpfs                     4.0K         0      4.0K   0% /tmp/.ujail
+/dev/mtdblock8           15.4M     61.0K     14.1M   0% /overlay
+overlayfs:/overlay       15.4M     61.0K     14.1M   0% /
+tmpfs                   512.0K         0    512.0K   0% /dev
+---MTD---
+dev:    size   erasesize  name
+mtd0: 000c0000 00020000 "boot"
+mtd1: 00020000 00020000 "u-boot-env"
+mtd2: 00020000 00020000 "u-boot-env2"
+mtd3: 00b00000 00020000 "config"
+mtd4: 00800000 00020000 "k0"
+mtd5: 01780000 00020000 "r0"
+mtd6: 00800000 00020000 "k1"
+mtd7: 01780000 00020000 "rootfs"
+mtd8: 011e0000 00020000 "rootfs_data"
+mtd9: 03000000 00020000 "osgi"
+mtd10: 08000000 00020000 "app"
+
+##### T05 overlay/build-id #####
+/dev/mtdblock8 /overlay ext4 rw,noatime 0 0
+---BID_FILE---
+496c20958ebec651
+---BID_ENV---
+pt952g_ext4_done=1
+pt952g_ext4_bid=49620958b651
+
+##### T06 启动槽位/bank #####
+sw_commit=1
+## Error: "boot_part" not defined
+sw_tryactive=2
+sw_active=1
+
+##### T07 持久化标记验证 #####
+persist_final=LOST
+v51_test=LOST
+
+##### T07 持久化标记 #####
+persist_final=LOST
+v51_test=LOST
+
+##### T08 4G棒USB枚举 #####
+---设备树---
+1-0:1.0
+1-1
+1-1.3
+1-1.3:1.0
+1-1.3:1.1
+1-1.3:1.2
+1-1.3:1.3
+1-1.3:1.4
+1-1.3:1.5
+1-1.3:1.6
+1-1.4
+1-1.4.1
+1-1.4.1:1.0
+1-1.4:1.0
+1-1:1.0
+2-0:1.0
+usb1
+usb2
+---VID/PID/SPEED---
+/sys/bus/usb/devices/1-0:1.0: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3: 19d2:0581 speed=480
+  MFR=SZXF,Incorporated PROD=SZXF Mobile Boardband
+/sys/bus/usb/devices/1-1.3:1.0: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.1: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.2: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.3: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.4: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.5: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.3:1.6: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.4: 1a40:0101 speed=480
+  MFR= PROD=USB2.0 HUB
+/sys/bus/usb/devices/1-1.4.1: 346d:5678 speed=480
+  MFR=Move  PROD=Speed SD 3.1
+/sys/bus/usb/devices/1-1.4.1:1.0: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1.4:1.0: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/1-1:1.0: : speed=
+  MFR= PROD=
+/sys/bus/usb/devices/2-0:1.0: : speed=
+  MFR= PROD=
+
+##### T09 驱动绑定 #####
+1-1.4.1:1.0 -> usb-storage
+
+##### T10 4G数据链路 #####
+---ifstatus wwan---
+{
+	"up": true,
+	"pending": false,
+	"available": true,
+	"autostart": true,
+	"dynamic": false,
+	"uptime": 41,
+	"l3_device": "eth1",
+	"proto": "dhcp",
+	"device": "eth1",
+	"updated": [
+		"addresses",
+		"routes",
+		"data"
+	],
+	"metric": 10,
+	"dns_metric": 0,
+	"delegation": true,
+	"ipv4-address": [
+		{
+			"address": "192.168.10.100",
+			"mask": 24
+		}
+	],
+	"ipv6-address": [
+		
+	],
+	"ipv6-prefix": [
+		
+	],
+	"ipv6-prefix-assignment": [
+		
+	],
+	"route": [
+		{
+			"target": "0.0.0.0",
+			"mask": 0,
+			"nexthop": "192.168.10.1",
+			"source": "192.168.10.100/32"
+		}
+	],
+	"dns-server": [
+		"192.168.10.1"
+	],
+	"dns-search": [
+		
+	],
+	"neighbors": [
+		
+	],
+	"inactive": {
+		"ipv4-address": [
+			
+		],
+		"ipv6-address": [
+			
+		],
+		"route": [
+			
+		],
+		"dns-server": [
+			
+		],
+		"dns-search": [
+			
+		],
+		"neighbors": [
+			
+		]
+	},
+	"data": {
+		"dhcpserver": "192.168.10.1",
+		"leasetime": 86400
+	}
+}
+---eth1 addr---
+11: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN qlen 1000
+    link/ether 34:4b:50:00:00:00 brd ff:ff:ff:ff:ff:ff
+    inet 192.168.10.100/24 brd 192.168.10.255 scope global eth1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::364b:50ff:fe00:0/64 scope link 
+       valid_lft forever preferred_lft forever
+---eth1 stats---
+
+##### T11 路由/DNS #####
+---routes---
+default via 192.168.10.1 dev eth1  src 192.168.10.100  metric 10 
+192.168.5.0/24 dev switch.1 scope link  src 192.168.5.1 
+192.168.10.0/24 dev eth1 scope link  metric 10 
+---resolv.auto---
+# Interface wwan
+nameserver 192.168.10.1
+---resolv.conf---
+search lan
+nameserver 127.0.0.1
+nameserver ::1
+
+##### T12 网关连通 #####
+--- 192.168.10.1 ping statistics ---
+5 packets transmitted, 5 packets received, 0% packet loss
+round-trip min/avg/max = 0.844/0.918/1.012 ms
+---ARP---
+192.168.10.1 lladdr 4c:bc:98:03:7f:c8 ref 1 used 0/0/0 probes 4 DELAY
+
+##### T13 公网IP连通(插卡后重点) #####
+---ping 223.5.5.5---
+
+--- 223.5.5.5 ping statistics ---
+5 packets transmitted, 0 packets received, 100% packet loss
+---ping 114.114.114.114---
+--- 114.114.114.114 ping statistics ---
+3 packets transmitted, 0 packets received, 100% packet loss
+---ping 8.8.8.8---
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 0 packets received, 100% packet loss
+
+##### T14 DNS解析 #####
+---nslookup baidu(默认DNS)---
+Address:	127.0.0.1:53
+
+** server can't find baidu.com: REFUSED
+
+** server can't find baidu.com: REFUSED
+
+---nslookup直连223.5.5.5---
+;; connection timed out; no servers could be reached
+
+---nslookup经网关---
+Address:	192.168.10.1:53
+
+** server can't find baidu.com: REFUSED
+
+** server can't find baidu.com: REFUSED
+
+##### T15 HTTP/HTTPS实测 #####
+---HTTP baidu---
+title= size=0
+---HTTP qq---
+---HTTPS baidu---
+
+##### T16 4G棒网络信息 #####
+---公网出口IP(通过棒子查询)---
+
+---IP138---
+
+##### T17 棒子管理页探测 #####
+---网关80端口---
+  HTTP/1.0 302 Redirect
+  Date: Sat Jan  1 08:02:42 2000
+  HTTP/1.0 200 OK
+  Date: Sat Jan  1 08:02:42 2000
+Saving to: '/tmp/t_gw.html'
+title=<title>
+size=8921
+---网关其他常见端口---
+port 8080: 
+port 9527: 
+port 80: <!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<m
+
+##### T18 棒子DHCP下发信息 #####
+---wwan lease细节---
+---udhcpc日志---
+Wed Dec 16 08:16:23 2026 daemon.notice netifd: wwan (8127): udhcpc: bindtodevice: No such device
+Wed Dec 16 08:16:23 2026 daemon.notice netifd: wwan (8127): udhcpc: entering released state
+Wed Dec 16 08:16:33 2026 daemon.notice netifd: wwan (9725): udhcpc: started, v1.38.0
+Wed Dec 16 08:16:34 2026 daemon.notice netifd: wwan (9725): udhcpc: broadcasting discover
+Wed Dec 16 08:16:37 2026 daemon.notice netifd: wwan (9725): udhcpc: broadcasting discover
+Wed Dec 16 08:16:40 2026 daemon.notice netifd: wwan (9725): udhcpc: broadcasting discover
+Wed Dec 16 08:16:42 2026 daemon.notice netifd: wwan (9725): udhcpc: broadcasting select for 192.168.10.100, server 192.168.10.1
+Wed Dec 16 08:16:42 2026 daemon.notice netifd: wwan (9725): udhcpc: lease of 192.168.10.100 obtained from 192.168.10.1, lease time 86400
+---完整ifstatus尾部---
+		
+	],
+	"neighbors": [
+		
+	],
+	"inactive": {
+		"ipv4-address": [
+			
+		],
+		"ipv6-address": [
+			
+		],
+		"route": [
+			
+		],
+		"dns-server": [
+			
+		],
+		"dns-search": [
+			
+		],
+		"neighbors": [
+			
+		]
+	},
+	"data": {
+		"dhcpserver": "192.168.10.1",
+		"leasetime": 86400
+	}
+}
+
+##### T19 路由表/NAT #####
+---全部路由---
+default via 192.168.10.1 dev eth1  src 192.168.10.100  metric 10 
+192.168.5.0/24 dev switch.1 scope link  src 192.168.5.1 
+192.168.10.0/24 dev eth1 scope link  metric 10 
+local 127.0.0.0/8 dev lo table local scope host  src 127.0.0.1 
+local 127.0.0.1 dev lo table local scope host  src 127.0.0.1 
+broadcast 127.255.255.255 dev lo table local scope link  src 127.0.0.1 
+local 192.168.5.1 dev switch.1 table local scope host  src 192.168.5.1 
+broadcast 192.168.5.255 dev switch.1 table local scope link  src 192.168.5.1 
+local 192.168.10.100 dev eth1 table local scope host  src 192.168.10.100 
+broadcast 192.168.10.255 dev eth1 table local scope link  src 192.168.10.100 
+fdef:fe00:bffb::/64 dev switch.1  metric 1024 
+unreachable fdef:fe00:bffb::/48 dev lo  metric 2147483647 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev switch  metric 256 
+fe80::/64 dev switch.1  metric 256 
+---NAT masquerade---
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+---防火墙zone---
+firewall.@zone[0].name='lan'
+firewall.@zone[0].network='lan'
+firewall.@zone[1].name='wan'
+firewall.@zone[1].network='wan' 'wan6' 'wwan'
+firewall.@rule[0].name='Allow-DHCP-Renew'
+firewall.@rule[1].name='Allow-Ping'
+firewall.@rule[2].name='Allow-IGMP'
+firewall.@rule[3].name='Allow-DHCPv6'
+firewall.@rule[4].name='Allow-MLD'
+firewall.@rule[5].name='Allow-ICMPv6-Input'
+firewall.@rule[6].name='Allow-ICMPv6-Forward'
+firewall.@rule[7].name='Allow-IPSec-ESP'
+
+##### T20 棒子自身网络状态(API) #####
+modem_main_state={"modem_main_state":"modem_init_complete"}
+network_type={"network_type":"No Service"}
+ppp_status={"ppp_status":"ppp_disconnected"}
+sim_imsi={"sim_imsi":"460113426164491"}
+
+##### T21 公网补测 #####
+ping:
+3 packets transmitted, 0 packets received, 100% packet loss
+http:
+
+##### T22 LAN下游/DHCP #####
+---LAN IP---
+    inet 192.168.5.1/24 brd 192.168.5.255 scope global switch.1
+---DHCP租约---
+1797422874 00:e0:4c:68:01:c9 192.168.5.172 DESKTOP-19OFO0L 01:00:e0:4c:68:01:c9
+---LAN ping PC---
+round-trip min/avg/max = 1.717/1.852/2.009 ms
+---dnsmasq---
+2
+
+##### T23 防火墙/NAT #####
+fw_status=active with no instances
+zones:
+firewall.@zone[0].name='lan'
+firewall.@zone[0].network='lan'
+firewall.@zone[1].name='wan'
+firewall.@zone[1].network='wan' 'wan6' 'wwan'
+firewall.@rule[0].name='Allow-DHCP-Renew'
+firewall.@rule[1].name='Allow-Ping'
+firewall.@rule[2].name='Allow-IGMP'
+firewall.@rule[3].name='Allow-DHCPv6'
+firewall.@rule[4].name='Allow-MLD'
+firewall.@rule[5].name='Allow-ICMPv6-Input'
+masquerade:
+1
+reload_count:
+4
+
+##### T24 WiFi/PCIe移除确认 #####
+PCI设备=0
+WiFi模块=0
+wireless配置=无
+
+##### T25 5gpanel/socat删除确认 #####
+5gpanel菜单=0
+5gpanel JS=0
+socat进程=0
+socat二进制=无
+
+##### T26 守护/绑定兜底 #####
+旧rebind守护=0
+绑定兜底脚本=1
+兜底日志:
+Wed Dec 16 08:07:51 2026 user.notice pt952g-wwan-bind: bound wwan to eth1 (boot fallback)
+Wed Dec 16 08:07:51 2026 user.notice pt952g-wwan-bind: wwan up on eth1
+Wed Dec 16 08:07:51 2026 user.notice pt952g-wwan-bind: wwan up on eth1
+
+##### T27 稳定性(USB掉线) #####
+本次启动USB disconnect次数=10
+wwan uptime=	"uptime": 299,
