@@ -3,7 +3,17 @@
 # the block hotplug "add" event fired before the hotplug script was ready.
 START=97
 start() {
-	local dev fstype mp
+	local dev fstype mp mline mdev
+	# Clean up stale mounts first: device names can shift after re-plug (sdb1
+	# -> sdd1), leaving a mount-table entry whose /dev node no longer exists.
+	# Unmount any /mnt/usb-* whose backing /dev/* device is gone.
+	mount | grep '/mnt/usb-' | while read -r mline; do
+		mdev=${mline%% on *}
+		mp=$(echo "$mline" | awk '{print $3}')
+		case "$mdev" in
+			/dev/*) [ -b "$mdev" ] || { umount -l "$mp" 2>/dev/null; rmdir "$mp" 2>/dev/null; logger -t usb-mount "boot: cleaned stale mount $mp"; } ;;
+		esac
+	done
 	for dev in /dev/sd[a-z][0-9] /dev/ub[a-z][0-9]; do
 		[ -b "$dev" ] || continue
 		mount | grep -q "^$dev " && continue
