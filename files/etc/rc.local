@@ -5,4 +5,5 @@
 # before netifd/hotplug is ready. It only binds the interface; it never
 # rebinds the USB controller.
 [ -x /etc/init.d/pt952g-wwan-bind ] && /etc/init.d/pt952g-wwan-bind start >/dev/null 2>&1
+[ -x /etc/init.d/pt952g-usb-mount ] && /etc/init.d/pt952g-usb-mount start >/dev/null 2>&1
 exit 0

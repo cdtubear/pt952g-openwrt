@@ -1,0 +1,33 @@
+#!/bin/sh
+# Auto-mount USB storage partitions (exFAT/vfat/ext4) to /mnt/usb-<dev>.
+# Triggered by the block hotplug on partition add/remove. Keeps rootfs untouched.
+[ "$ACTION" = "add" ] || [ "$ACTION" = "remove" ] || exit 0
+[ -n "$DEVNAME" ] || exit 0
+case "$DEVNAME" in
+	sd[a-z][0-9]|ub[a-z][0-9]) ;;
+	*) exit 0 ;;
+esac
+DEV="/dev/$DEVNAME"
+if [ "$ACTION" = "add" ]; then
+	mount | grep -q "^$DEV " && exit 0
+	FSTYPE=$([ -x /usr/sbin/blkid ] && /usr/sbin/blkid -o value -s TYPE "$DEV" 2>/dev/null)
+	[ -n "$FSTYPE" ] || FSTYPE=$(dd if="$DEV" bs=512 count=8 2>/dev/null | grep -aoE "EXFAT|FAT12|FAT16|FAT32" | head -1)
+	case "$FSTYPE" in
+		exfat|EXFAT) FSTYPE=exfat ;;
+		vfat|FAT*) FSTYPE=vfat ;;
+		ext4|ext3|ext2) ;;
+		*) exit 0 ;;
+	esac
+	MP="/mnt/usb-$DEVNAME"
+	mkdir -p "$MP"
+	if mount -t "$FSTYPE" -o rw,iocharset=utf8 "$DEV" "$MP" 2>/dev/null; then
+		logger -t usb-mount "mounted $DEV ($FSTYPE) on $MP"
+	else
+		logger -t usb-mount "failed to mount $DEV ($FSTYPE)"
+		rmdir "$MP" 2>/dev/null
+	fi
+else
+	MP="/mnt/usb-$DEVNAME"
+	mountpoint -q "$MP" 2>/dev/null && { umount "$MP" 2>/dev/null; rmdir "$MP" 2>/dev/null; }
+	logger -t usb-mount "unmounted $DEVNAME"
+fi

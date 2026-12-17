@@ -21,6 +21,10 @@ CONFIG_PACKAGE_kmod-usb-serial=y
 CONFIG_PACKAGE_kmod-usb-serial-option=y
 CONFIG_PACKAGE_kmod-usb-acm=y
 CONFIG_PACKAGE_kmod-usb-storage=y
+# exFAT support for USB storage (SD cards / U-disks are usually exFAT); without
+# this the kernel sees /dev/sda1 but cannot mount it (no filesystem driver).
+CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_blkid=y
 CONFIG_PACKAGE_usb-modeswitch=y
 # LuCI web UI with Simplified Chinese + Argon theme (only Argon is selected
 # as active theme; bootstrap is pulled in as a hard dep of luci-light but

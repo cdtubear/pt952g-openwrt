@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+# Boot fallback: mount USB storage partitions already present at boot, in case
+# the block hotplug "add" event fired before the hotplug script was ready.
+START=97
+start() {
+	local dev fstype mp
+	for dev in /dev/sd[a-z][0-9] /dev/ub[a-z][0-9]; do
+		[ -b "$dev" ] || continue
+		mount | grep -q "^$dev " && continue
+		fstype=$([ -x /usr/sbin/blkid ] && /usr/sbin/blkid -o value -s TYPE "$dev" 2>/dev/null)
+		[ -n "$fstype" ] || fstype=$(dd if="$dev" bs=512 count=8 2>/dev/null | grep -aoE "EXFAT|FAT12|FAT16|FAT32" | head -1)
+		case "$fstype" in
+			exfat|EXFAT) fstype=exfat ;;
+			vfat|FAT*) fstype=vfat ;;
+			ext4|ext3|ext2) ;;
+			*) continue ;;
+		esac
+		mp="/mnt/usb-${dev##*/}"
+		mkdir -p "$mp"
+		if mount -t "$fstype" -o rw,iocharset=utf8 "$dev" "$mp" 2>/dev/null; then
+			logger -t usb-mount "boot: mounted $dev ($fstype) on $mp"
+		fi
+	done
+}
