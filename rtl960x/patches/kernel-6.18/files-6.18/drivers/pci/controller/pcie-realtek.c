@@ -136,9 +136,18 @@ static int rtpcie_hw_init(struct rtpcie_ctrl *pcie)
 	/* Exact port of stock rtk_pcie_reset() port0. NOTE: we intentionally do
 	 * NOT call phy_init() here -- the stock sequence below programs the full
 	 * PHY table itself; mixing OpenWrt's partial phy table causes conflicts. */
-	for (retry = 0; retry < 3; retry++) {
-		/* 0. Assert PCIe device reset (active-low GPIO) */
+	for (retry = 0; retry < 6; retry++) {
+		/* 0. Assert PCIe device reset (active-low GPIO).
+		 * Hold PERST# low long enough for the RTL8192EE to fully reset its
+		 * PHY/PLL; stock has no delay here but this board's link is timing
+		 * sensitive (link=0x...11 success vs 0x...43 failure). On retries,
+		 * first deassert for a while to simulate a fresh card insertion. */
+		if (retry > 0) {
+			gpiod_set_value_cansleep(pcie->reset_gpio, 0);
+			mdelay(200);
+		}
 		gpiod_set_value_cansleep(pcie->reset_gpio, 1);
+		mdelay(100);
 
 		/* 1. PCIe PHY MDIO reset on pcie_misc (stock) */
 		__raw_writel(__raw_readl(misc) & ~PCIE_MISC_DIS_PORT0, misc);
@@ -174,7 +183,7 @@ static int rtpcie_hw_init(struct rtpcie_ctrl *pcie)
 			int to;
 
 			err = -110;
-			for (to = 0; to < 300; to++) {
+			for (to = 0; to < 1000; to++) {
 				val = __raw_readl(pcie->hostcfg_base + RTPCIE_LINK_STATUS);
 				if ((val & 0x1f) == RTPCIE_LINKUP_VAL) {
 					err = 0;
@@ -183,8 +192,9 @@ static int rtpcie_hw_init(struct rtpcie_ctrl *pcie)
 				mdelay(1);
 			}
 		}
-		dev_info(pcie->dev, "PCIEDBG port0 retry=%d link=0x%x err=%d\n",
-			 retry, __raw_readl(pcie->hostcfg_base + RTPCIE_LINK_STATUS), err);
+		dev_info(pcie->dev, "PCIEDBG port0 retry=%d link=0x%x ext8=0x%x err=%d\n",
+			 retry, __raw_readl(pcie->hostcfg_base + RTPCIE_LINK_STATUS),
+			 __raw_readl(pcie->hostext_base + 0x8), err);
 		if (!err)
 			break;
 	}
