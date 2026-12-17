@@ -42,11 +42,15 @@ find_usbnet() {
 bind_wwan() {
 	local dev="$1"
 	[ -n "$dev" ] || return 1
-	[ "$(uci -q get network.wwan.device)" = "$dev" ] && {
-		# Already bound; ensure it is up.
-		ip link show "$dev" 2>/dev/null | grep -q 'state UP' || ifup wwan >/dev/null 2>&1
+	# Is wwan already bound AND up? Use netifd's authoritative state, NOT
+	# `ip link state UP`: RNDIS netdevs report "state UNKNOWN" even when fully
+	# connected (DHCP lease + route OK). Using ip-link here made us call ifup
+	# every 5s -> firewall reload storm ("Reloading... due to ifup of wwan"
+	# every 5s). ifstatus up=true is the real signal.
+	if [ "$(uci -q get network.wwan.device)" = "$dev" ] && \
+	   ifstatus wwan 2>/dev/null | grep -q '"up": true'; then
 		return 0
-	}
+	fi
 	uci set network.wwan.device="$dev"
 	uci commit network
 	ifup wwan >/dev/null 2>&1
