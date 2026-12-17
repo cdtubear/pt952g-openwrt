@@ -21,9 +21,15 @@ CONFIG_PACKAGE_kmod-usb-serial=y
 CONFIG_PACKAGE_kmod-usb-serial-option=y
 CONFIG_PACKAGE_kmod-usb-acm=y
 CONFIG_PACKAGE_kmod-usb-storage=y
-# exFAT support for USB storage (SD cards / U-disks are usually exFAT); without
-# this the kernel sees /dev/sda1 but cannot mount it (no filesystem driver).
+# Filesystem drivers for USB storage (SD cards / U-disks). Without these the
+# kernel sees /dev/sdX1 but cannot mount it (No such device).
 CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_kmod-fs-vfat=y
+# NLS charsets for non-ASCII filenames on vfat (cp437/iso8859-1/utf8 are
+# auto-pulled by kmod-fs-vfat; cp936/950 add GBK/Big5 for Chinese names).
+CONFIG_PACKAGE_kmod-nls-cp936=y
+CONFIG_PACKAGE_kmod-nls-cp950=y
+CONFIG_PACKAGE_kmod-nls-utf8=y
 CONFIG_PACKAGE_blkid=y
 CONFIG_PACKAGE_usb-modeswitch=y
 # LuCI web UI with Simplified Chinese + Argon theme (only Argon is selected
