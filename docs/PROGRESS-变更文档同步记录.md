@@ -1,6 +1,15 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 13:00，读本文档先看这里）
+## 📌 当前总览（2026-12-17 14:50，读本文档先看这里）
+
+- **设备状态**：✅ **正常运行**（当前刷的是 PCIe fix3 固件，md5 `1e7a73b5`，基于 v5.1 + PCIe 时序增强）。ext4 overlay 持久化仍有效。
+- **⚠️ WiFi PCIe link 稳定性未根治（14:50 验证结论）**：PCIe link 训练成功/失败呈**随机性**——冷启动有时 `link=0x3dfab11`（成功，芯片枚举 10ec:818b + phy0 注册）、有时 `link=0x4abc43/0xb5bc43`（失败，低5位0x03），软 reboot/sysupgrade 后必失败。已做驱动时序增强（fix3：PERST# 100ms + retry 间 200ms + 6次 retry + 1s 轮询，commit `e7d69ce`），能提升但无法保证成功率。判断为**硬件信号完整性/时序裕度问题**（非纯代码 bug）；WiFi 芯片热复位不可靠，只有物理断电能复位。
+- **`wifi up` 未成功创建 wlan0**：PCIe link UP 时执行 `wifi up` 返回 RC=0 但 `iw dev` 空、`wifi status` 返回 `{}`、无 wlan0.conf；曾观察到执行后设备重启（uptime 归零）。根因未最终定位（疑似 mac80211/efuse 大端字节序问题），待 PCIe link 稳定后再抓崩溃日志。
+- **历史固件**：ext4 v5.1 `016352fb`；PCIe fix/fix2/fix3 在 `ops/build/`。
+
+---
+
+## 📌 历史总览（2026-12-17 13:00）
 
 - **设备状态**：✅ **正常运行**，ext4 overlay 持久化固件 v5.1 已刷入并验证通过（md5 `016352fb`）。
 - **✅ ext4 overlay 持久化已彻底解决**：jffs2 `error -77` / tmpfs overlay / 配置重启丢失 全部解决。写入标记 `/etc/v51_test.txt` → reboot → 标记保留 = 持久化铁证。方案：preinit `79_pt952g_ext4_overlay` v5.1 用 U-Boot env flag（`pt952g_ext4_done`+`pt952g_ext4_size` 绑定 mtd8 分区大小）判断是否需要格式化；ext4 编译进内核（`CONFIG_EXT4_FS=y`）。
