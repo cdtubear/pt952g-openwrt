@@ -1,8 +1,17 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 14:50，读本文档先看这里）
+## 📌 当前总览（2026-12-17 15:35，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**（当前刷的是 PCIe fix3 固件，md5 `1e7a73b5`，基于 v5.1 + PCIe 时序增强）。ext4 overlay 持久化仍有效。
+- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-usbwatch.bin`（md5 `0af79f73`）。
+- **🎉 5G 随身 WiFi 自动连接已解决（15:35，核心目标达成）**：用户要求"只要 5G 在工作，光猫冷启动/软重启都要自动连上"。**方案**：守护脚本 `files/etc/init.d/pt952g-wwan-watch`（编进 squashfs，开机 S95 自启）+ `files/etc/rc.local` 双保险。守护进程开机 15s 后每 5s 轮询：①无 usbnet 则 unbind/bind EHCI（PORTSC `21224` 读写已验证安全，等价于物理重插，触发 5G 从 OHCI full-speed→自重置→EHCI high-speed 重新枚举）；②usb0 出现但 wwan 未绑定则自动 `uci set device`+`ifup`。**验证**：刷机后 reboot + 再 reboot，均自动 `bound wwan to usb0`、拿 `192.168.9.2`、默认路由 `via 192.168.9.1 dev usb0`、ping 网关 5/5 通，全程无人工干预。
+  - **关键纠错**：此前"rebind 无效/软件无解"结论是错的——真因是我曾误发 EHCI `PORT_RESET`(PORTSC=0x104) 卡住导致干扰；干净 rebind 完全有效。
+  - **补充**：`ext4 overlay` 目前退化成 tmpfs（因 PCIe fix 系列固件重编时 mtd8 数据被 sysupgrade 打乱但 env flag size 未变 → v5.1 跳过格式化 → fstools 识别失败）。守护脚本编在 squashfs 不受影响，故 USB 自动连接正常。ext4 待后续单独修（需让 flag 绑定固件版本或 sysupgrade 后清 flag）。
+
+---
+
+## 📌 历史总览（2026-12-17 14:50）
+
+- **设备状态**：✅ **正常运行**（当时刷的是 PCIe fix3 固件，md5 `1e7a73b5`，基于 v5.1 + PCIe 时序增强）。ext4 overlay 持久化仍有效。
 - **⚠️ WiFi PCIe link 稳定性未根治（14:50 验证结论）**：PCIe link 训练成功/失败呈**随机性**——冷启动有时 `link=0x3dfab11`（成功，芯片枚举 10ec:818b + phy0 注册）、有时 `link=0x4abc43/0xb5bc43`（失败，低5位0x03），软 reboot/sysupgrade 后必失败。已做驱动时序增强（fix3：PERST# 100ms + retry 间 200ms + 6次 retry + 1s 轮询，commit `e7d69ce`），能提升但无法保证成功率。判断为**硬件信号完整性/时序裕度问题**（非纯代码 bug）；WiFi 芯片热复位不可靠，只有物理断电能复位。
 - **`wifi up` 未成功创建 wlan0**：PCIe link UP 时执行 `wifi up` 返回 RC=0 但 `iw dev` 空、`wifi status` 返回 `{}`、无 wlan0.conf；曾观察到执行后设备重启（uptime 归零）。根因未最终定位（疑似 mac80211/efuse 大端字节序问题），待 PCIe link 稳定后再抓崩溃日志。
 - **历史固件**：ext4 v5.1 `016352fb`；PCIe fix/fix2/fix3 在 `ops/build/`。

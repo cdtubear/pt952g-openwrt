@@ -1,0 +1,104 @@
+#!/bin/sh /etc/rc.common
+# PT952G: keep the USB 5G dongle connected across cold boot / soft reboot.
+#
+# Two board/dongle quirks handled here:
+#  1. After (re)boot the dongle may be powered but not driving D+, so the
+#     EHCI host sees no device (PORTSC CCS=0). Rebinding the EHCI controller
+#     reproduces the "physical re-plug" sequence (OHCI full-speed -> self
+#     reset -> EHCI high-speed) and makes it enumerate -- no VBUS control
+#     exists on this board, this is the only software-level re-plug.
+#  2. usbnet hotplug events are unreliable here: usb0 appears but the
+#     usb/10-wwan hotplug may not fire, leaving wwan unbound. Bind it here.
+
+START=95
+STOP=10
+PIDFILE=/var/run/pt952g-wwan-watch.pid
+LOG_TAG=pt952g-wwan-watch
+EHCI=18021200.usb
+EHCI_DRV=/sys/bus/platform/drivers/ehci-platform
+MAX_REBIND=6           # cap rebind attempts to avoid an endless loop
+INTERVAL=5             # seconds between checks
+
+log() { logger -t "$LOG_TAG" "$*"; }
+
+find_usbnet() {
+	# Return the first usbnet-class netdev (rndis/cdc_ether/ncm/qmi).
+	local d n
+	for d in /sys/class/net/*; do
+		[ -e "$d" ] || continue
+		n=${d##*/}
+		case "$n" in
+			usb*|wwan*|eth*) ;;
+			*) continue ;;
+		esac
+		# Skip LAN bridge / DSA ports.
+		case "$n" in lan*|br-lan|eth0) continue ;; esac
+		# Only claim devices whose parent is USB (has a usb device symlink).
+		readlink -f "$d/device" 2>/dev/null | grep -q '/usb[0-9]*/' && echo "$n" && return 0
+	done
+	return 1
+}
+
+bind_wwan() {
+	local dev="$1"
+	[ -n "$dev" ] || return 1
+	[ "$(uci -q get network.wwan.device)" = "$dev" ] && {
+		# Already bound; ensure it is up.
+		ip link show "$dev" 2>/dev/null | grep -q 'state UP' || ifup wwan >/dev/null 2>&1
+		return 0
+	}
+	uci set network.wwan.device="$dev"
+	uci commit network
+	ifup wwan >/dev/null 2>&1
+	log "bound wwan to $dev"
+}
+
+rebind_ehci() {
+	[ -w "$EHCI_DRV/unbind" ] || return 1
+	echo -n "$EHCI" > "$EHCI_DRV/unbind" 2>/dev/null
+	sleep 2
+	echo -n "$EHCI" > "$EHCI_DRV/bind" 2>/dev/null
+	log "EHCI rebind (simulate re-plug)"
+}
+
+watch_loop() {
+	local rebinds=0 dev
+	# Give boot/hotplug a chance to settle before we interfere.
+	sleep 15
+	while :; do
+		dev=$(find_usbnet)
+		if [ -n "$dev" ]; then
+			bind_wwan "$dev"
+			# Device present and bound -> back off, check again later.
+			sleep "$INTERVAL"
+			continue
+		fi
+		# No usbnet device: try one EHCI rebind to trigger re-enumeration.
+		if [ "$rebinds" -lt "$MAX_REBIND" ]; then
+			rebind_ehci
+			rebinds=$((rebinds + 1))
+			sleep 8   # wait for enumeration + self-reset sequence
+		else
+			# Rebind cap reached; the dongle likely needs a real power cycle.
+			[ "$rebinds" -eq "$MAX_REBIND" ] && {
+				log "EHCI rebind x$rebinds failed; dongle needs physical power-cycle"
+				rebinds=$((rebinds + 1))
+			}
+			sleep "$INTERVAL"
+		fi
+	done
+}
+
+start() {
+	stop >/dev/null 2>&1
+	watch_loop &
+	echo $! > "$PIDFILE"
+	log "started"
+}
+
+stop() {
+	[ -f "$PIDFILE" ] || return 0
+	kill "$(cat "$PIDFILE")" 2>/dev/null
+	rm -f "$PIDFILE"
+	log "stopped"
+}

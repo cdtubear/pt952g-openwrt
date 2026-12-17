@@ -1,15 +1,16 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🟢 当前状态（2026-12-17 13:00）：设备正常运行，ext4 overlay 持久化已解决
+> ## 🟢 当前状态（2026-12-17 15:35）：设备正常运行，5G 自动连接已解决
 >
-> **设备**：OpenWrt 6.18（r0-58b362c），bank B，ext4 overlay 固件 **v5.1**（`ops/build/openwrt-pt952g-ext4-v51.bin`，md5 `016352fb`）已刷入并验证。LAN 正常、SSH/LuCI 可用。
-> **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙。SSH `root/password`，LuCI Argon + zh_cn。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **usbwatch**（`ops/build/openwrt-pt952g-usbwatch.bin`，md5 `0af79f73`）已刷入。LAN 正常、SSH/LuCI 可用、5G 自动连接。
+> **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`，LuCI Argon + zh_cn。
 >
 > ### ✅ 2026-12-17 关键进展
-> - **ext4 overlay 持久化彻底解决**：jffs2 `error -77` / tmpfs overlay / 配置重启丢失 全部解决。写入标记 → reboot → 标记保留（铁证）。方案：preinit v5.1 脚本用 U-Boot env flag（`pt952g_ext4_done` + `pt952g_ext4_size` 绑定分区大小）判断格式化时机；ext4 编译进内核。详见 PROGRESS 台账"ext4 攻坚结案"。
-> - **5G 随身 WiFi「网络设备不存在」根因已定位并修复**：固件漏编 USB host controller（`config.seed` 缺 `kmod-usb2/core/ohci`）。已补回并验证：usb0 生成、DHCP `192.168.9.2`、ping 网关通。已固化进 `config.seed`。
-> - **5G 冷启动晚到 = 设备物理特性，软件无解**：实测 4 种手段均无效，原厂无 VBUS GPIO 控制。**冷启动后需物理重插一次 5G**，之后 hotplug 自动绑定 wwan。
-> - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`），独立仓库 `cdtubear/pt952g-openwrt`。
+> - **🎉 5G 随身 WiFi 自动连接已解决**（用户核心需求）：守护脚本 `pt952g-wwan-watch` 编进固件开机自启，冷启动/软重启后自动检测→rebind EHCI 模拟重插触发枚举→绑定 usb0→ifup。实测多次 reboot 均自动拿 `192.168.9.2`、ping 网关通，全程免人工。详见 PROGRESS 台账。旧结论"冷启动晚到软件无解"已被推翻（真因是误发 PORT_RESET 卡住干扰，干净 rebind 有效）。
+> - **5G「网络设备不存在」根因已修复**：固件曾漏编 USB host controller，已补 `kmod-usb2/core/ohci` 并固化进 `config.seed`。
+> - **WiFi 按用户需求放弃**：PCIe link 训练随机失败（硬件时序问题），`wifi up` 未根治，已停用不再投入。
+> - **ext4 overlay**：v5.1 曾验证持久化成功；当前固件因 sysupgrade 打乱 mtd8 但 env flag 未更新而回退 tmpfs（待修，不影响 USB）。详见 PROGRESS 台账。
+> - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`）。
 >
 > ### 🚫 按用户需求明确不做（2026-12-17 确认）
 > **GPON 光口 / OMCI / VoIP 三项均不做**。开源调研结论：OMCI 有成熟开源可移植、GPON 有同家族(非 RTL9607C)实现需重写驱动、VoIP 的 FXS 硬件驱动零开源——但均超出当前需求范围，仅存档不实施。详见 `docs/PT952G-完整适配计划.md`。

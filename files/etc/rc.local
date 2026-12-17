@@ -1,0 +1,7 @@
+#!/bin/sh
+# PT952G local startup -- runs at every boot from read-only rootfs.
+# Start the 5G dongle auto-connect watchdog (handles late enumeration after
+# cold boot / soft reboot by rebinding EHCI to re-trigger device enumeration,
+# then binding usb0 to the wwan DHCP interface).
+[ -x /etc/init.d/pt952g-wwan-watch ] && /etc/init.d/pt952g-wwan-watch start >/dev/null 2>&1
+exit 0
