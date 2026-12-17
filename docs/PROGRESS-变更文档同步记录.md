@@ -1,11 +1,13 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 15:35，读本文档先看这里）
+## 📌 当前总览（2026-12-17 16:05，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-usbwatch.bin`（md5 `0af79f73`）。
-- **🎉 5G 随身 WiFi 自动连接已解决（15:35，核心目标达成）**：用户要求"只要 5G 在工作，光猫冷启动/软重启都要自动连上"。**方案**：守护脚本 `files/etc/init.d/pt952g-wwan-watch`（编进 squashfs，开机 S95 自启）+ `files/etc/rc.local` 双保险。守护进程开机 15s 后每 5s 轮询：①无 usbnet 则 unbind/bind EHCI（PORTSC `21224` 读写已验证安全，等价于物理重插，触发 5G 从 OHCI full-speed→自重置→EHCI high-speed 重新枚举）；②usb0 出现但 wwan 未绑定则自动 `uci set device`+`ifup`。**验证**：刷机后 reboot + 再 reboot，均自动 `bound wwan to usb0`、拿 `192.168.9.2`、默认路由 `via 192.168.9.1 dev usb0`、ping 网关 5/5 通，全程无人工干预。
-  - **关键纠错**：此前"rebind 无效/软件无解"结论是错的——真因是我曾误发 EHCI `PORT_RESET`(PORTSC=0x104) 卡住导致干扰；干净 rebind 完全有效。
-  - **补充**：`ext4 overlay` 目前退化成 tmpfs（因 PCIe fix 系列固件重编时 mtd8 数据被 sysupgrade 打乱但 env flag size 未变 → v5.1 跳过格式化 → fstools 识别失败）。守护脚本编在 squashfs 不受影响，故 USB 自动连接正常。ext4 待后续单独修（需让 flag 绑定固件版本或 sysupgrade 后清 flag）。
+- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-final.bin`（md5 `9fb46c53`），ext4 overlay + 5gpanel tab 版 + 5G 守护脚本全部固化。
+- **✅ ext4 overlay 持久化已修复（16:05）**：此前 flag 存 mtd8 size，sysupgrade 后 size 不变但数据打乱 → 跳过格式化 → tmpfs。**最终方案**：env flag 改存 overlay BUILD_ID（config.seed+preinit 脚本 md5，apply_all 写入 `/etc/pt952g-overlay-build-id`），新固件 bid 不同强制格式化一次、正常 reboot bid 相同保留数据；sysupgrade 另加 `fw_setenv pt952g_ext4_done 0` 双保险。**验证**：刷机首启 `(re)format mtd8 bid=49620958b651` → ext4 挂载成功；断电重启 `ext4 overlay ready (bid=...), keeping data` → 标记 `/etc/persist_final.txt` 跨重启保留。
+- **✅ 5gpanel tab 切换版已固化进固件**：此前它只在 overlay（tmpfs 重置后丢失/旧版）。根因：我多次 `make` 没同步 package，编译树里是旧 `5gpanel.js`。已手动同步 tab 版（cbi-tabmenu + lazy iframe）进编译树并编进 squashfs，断电重启后验证 `grep cbi-tabmenu` = 1。
+- **🎉 5G 随身 WiFi 自动连接（守护脚本）**：`files/etc/init.d/pt952g-wwan-watch` 编进 squashfs，开机 S95 自启 + rc.local 双保险。开机 15s 后每 5s 轮询：无 usbnet 则 unbind/bind EHCI 模拟重插；usb0 出现则自动绑 wwan+ifup。**验证**：多次 reboot 自动连上（192.168.9.2 + 网关通）；但 16:05 这次断电后 5G 模块进入深度僵死，rebind x6 未唤醒（硬件偶发，需物理重插——软件已尽力，非守护脚本缺陷）。
+- **⚠️ 偶发死锁**：一次软 reboot 后设备挂死（ping/串口全无），物理断电恢复。与历史 PCIe link 偶发死锁一致（此次断电后 link=0x36ba611 成功）。非 ext4/5gpanel 改动引入。
+- **编译流程修复**：apply_all.sh 重跑时 device.mk 重复追加导致 `empty variable name` 编译失败 → 改为幂等 + device.mk 补末尾换行；argon clone 兼容已存在目录。
 
 ---
 

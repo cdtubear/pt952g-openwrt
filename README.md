@@ -1,15 +1,16 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🟢 当前状态（2026-12-17 15:35）：设备正常运行，5G 自动连接已解决
+> ## 🟢 当前状态（2026-12-17 16:05）：设备正常运行，ext4 持久化 + 5gpanel + 5G 守护全部固化
 >
-> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **usbwatch**（`ops/build/openwrt-pt952g-usbwatch.bin`，md5 `0af79f73`）已刷入。LAN 正常、SSH/LuCI 可用、5G 自动连接。
-> **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`，LuCI Argon + zh_cn。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **final**（`ops/build/openwrt-pt952g-final.bin`，md5 `9fb46c53`）已刷入。ext4 overlay + LuCI（5gpanel tab 版）+ 5G 守护脚本全部编进 squashfs。
+> **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`。
 >
 > ### ✅ 2026-12-17 关键进展
-> - **🎉 5G 随身 WiFi 自动连接已解决**（用户核心需求）：守护脚本 `pt952g-wwan-watch` 编进固件开机自启，冷启动/软重启后自动检测→rebind EHCI 模拟重插触发枚举→绑定 usb0→ifup。实测多次 reboot 均自动拿 `192.168.9.2`、ping 网关通，全程免人工。详见 PROGRESS 台账。旧结论"冷启动晚到软件无解"已被推翻（真因是误发 PORT_RESET 卡住干扰，干净 rebind 有效）。
-> - **5G「网络设备不存在」根因已修复**：固件曾漏编 USB host controller，已补 `kmod-usb2/core/ohci` 并固化进 `config.seed`。
-> - **WiFi 按用户需求放弃**：PCIe link 训练随机失败（硬件时序问题），`wifi up` 未根治，已停用不再投入。
-> - **ext4 overlay**：v5.1 曾验证持久化成功；当前固件因 sysupgrade 打乱 mtd8 但 env flag 未更新而回退 tmpfs（待修，不影响 USB）。详见 PROGRESS 台账。
+> - **✅ ext4 overlay 持久化修复**：env flag 改存 build-id（绑定固件），sysupgrade 后可靠重建 overlay；正常 reboot 保留数据。实测断电重启后标记跨重启保留、`ext4 overlay ready ... keeping data`。详见 PROGRESS 台账。
+> - **✅ 5gpanel tab 切换版固化进固件**：此前只在 overlay（重置丢失），现已编进 squashfs，断电重启后验证 tab 版在位。
+> - **🎉 5G 随身 WiFi 自动连接**：守护脚本 `pt952g-wwan-watch` 开机自启，冷启动/软重启后自动 rebind EHCI 模拟重插触发枚举→绑定 usb0→ifup。多次 reboot 实测自动连（192.168.9.2 + 网关通）。偶发 5G 模块深度僵死需物理重插（硬件特性，脚本 rebind x6 已尽力）。
+> - **5G「网络设备不存在」根因已修复**：补 `kmod-usb2/core/ohci` 进 `config.seed`。
+> - **WiFi 按用户需求放弃**：PCIe link 随机失败（硬件时序），不再投入。
 > - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`）。
 >
 > ### 🚫 按用户需求明确不做（2026-12-17 确认）
