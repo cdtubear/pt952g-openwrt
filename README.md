@@ -1,18 +1,18 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🟢 当前状态（2026-12-17 16:35）：设备正常运行，WiFi 已移除，无 WiFi 固件运行中
+> ## 🟢 当前状态（2026-12-17 17:57）：设备正常运行，4G 棒稳定联网，WiFi 已移除
 >
-> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **nowifi**（`ops/build/openwrt-pt952g-nowifi.bin`，md5 `0f3ff4a0`，9.7MB）已刷入。WiFi/PCIe 彻底移除；ext4 overlay + LuCI（5gpanel tab 版）+ 5G 守护脚本全部保留。
-> **WiFi 已移除（用户要求）**：PCIe link 随机失败 + 偶发启动死锁，移除后系统更稳，固件省 1.3MB。启动无 PCIe/WiFi 日志、lsmod 无 WiFi 模块。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **4g**（`ops/build/openwrt-pt952g-4g.bin`，md5 `9a3361e1`，9.7MB）。WiFi/PCIe 彻底移除；ext4 overlay + LuCI（5gpanel tab 版）保留。
+> **WWAN**：ZTE 4G 棒（`19d2:0581` RNDIS）经**带电 USB HUB** 稳定连接：eth1=`192.168.10.100`、wwan up。开机靠标准 hotplug 自动连接，无守护脚本。
 > **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`。
 >
 > ### ✅ 2026-12-17 关键进展
-> - **✅ ext4 overlay 持久化修复**：env flag 改存 build-id（绑定固件），sysupgrade 后可靠重建 overlay；正常 reboot 保留数据。实测断电重启后标记跨重启保留、`ext4 overlay ready ... keeping data`。详见 PROGRESS 台账。
-> - **✅ 5gpanel tab 切换版固化进固件**：此前只在 overlay（重置丢失），现已编进 squashfs，断电重启后验证 tab 版在位。
-> - **🎉 5G 随身 WiFi 自动连接**：守护脚本 `pt952g-wwan-watch` 开机自启，冷启动/软重启后自动 rebind EHCI 模拟重插触发枚举→绑定 usb0→ifup。多次 reboot 实测自动连（192.168.9.2 + 网关通）。偶发 5G 模块深度僵死需物理重插（硬件特性，脚本 rebind x6 已尽力）。
-> - **5G「网络设备不存在」根因已修复**：补 `kmod-usb2/core/ohci` 进 `config.seed`。
-> - **✅ WiFi/PCIe 已彻底移除（16:35）**：按用户要求从 config.seed/内核 config/DTS/apply_all/firmware 全部清除，消除 PCIe 死锁源，固件 11MB→9.7MB。USB 5G 不受影响。
-> - **存储/IPv6 说明**：`/overlay` 15.3M(Flash) vs `/tmp` 120.6M(RAM tmpfs) 是嵌入式标准设计；5G 只给 IPv4 无 DHCPv6-PD，LAN 下游无公网 IPv6（设备侧限制）。
+> - **🎉 WWAN 从 5G 换 4G 棒（17:57）**：用户放弃 Unisoc 5G 棒（断电后 USB 接口不激活，软件无解），改插 ZTE 4G 棒。**4G 棒直连 EHCI 会每 3-12 秒自复位；插带电 USB HUB 后稳定**（实测 40 秒掉线=0、IP 持续、wwan up）。**已删除 5G 专用守护脚本**（rebind 逻辑对 4G 有害），靠标准 hotplug 自动连。重启实测自动恢复 eth1 IP。
+> - **公网说明**：4G 棒路由/DNS 配置正确，但棒子自身无移动数据服务（SIM/信号侧），公网不通——非适配问题，链路层已无未知项。
+> - **✅ ext4 overlay 持久化修复**：env flag 改存 build-id（绑定固件），sysupgrade 后可靠重建 overlay；正常 reboot 保留数据。详见 PROGRESS 台账。
+> - **✅ 5gpanel tab 切换版固化进固件**：换 5gpanelv2.js 文件名做缓存破坏（旧 JS 被浏览器缓存导致强刷仍是旧版），编进 squashfs。
+> - **✅ WiFi/PCIe 已彻底移除（16:35）**：config.seed/内核 config/DTS/apply_all/firmware 全部清除，消除 PCIe 死锁源，固件 11MB→9.7MB。
+> - **存储/IPv6 说明**：`/overlay` 15.3M(Flash) vs `/tmp` 120.6M(RAM tmpfs) 是嵌入式标准设计；WWAN 只给 IPv4 无 DHCPv6-PD，LAN 下游无公网 IPv6（设备侧限制）。
 > - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`）。
 >
 > ### 🚫 按用户需求明确不做（2026-12-17 确认）

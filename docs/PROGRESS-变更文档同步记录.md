@@ -1,11 +1,17 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 16:35，读本文档先看这里）
+## 📌 当前总览（2026-12-17 17:57，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**，当前固件 `ops/build/openwrt-pt952g-nowifi.bin`（md5 `0f3ff4a0`，9.7MB），**WiFi/PCIe 已按用户要求彻底移除**；ext4 overlay + 5gpanel tab 版 + 5G 守护脚本全部保留。
-- **✅ WiFi/PCIe 彻底移除（16:35）**：用户放弃 WiFi。移除 kmod-rtl8192ee/rtlwifi/iw/wpad + firmware、内核 `CONFIG_PCIE_REALTEK`/`CONFIG_PHY_RTK_PCIEPHY` 改 not set、DTS `&pcie0`/`&pcie0_phy` disabled、apply_all 删除所有 PCIe/WiFi 注入逻辑并新增 `disable_cfg()` 强制关闭（兼容增量构建）。**收益**：消除 PCIe link 随机失败 + 偶发启动死锁（之前 reboot 挂死元凶），固件从 11MB→9.7MB 省 1.3MB。**验证**：启动日志无任何 PCIe/WiFi 打印、`lsmod` WiFi 模块=0、`/sys/bus/pci/devices` 空；USB 5G（ehci/rndis_host）+ 5gpanel tab + 守护脚本 + ext4 overlay 全正常。
+- **设备状态**：✅ **正常运行**，4G 棒（ZTE `19d2:0581` RNDIS）已稳定连接：eth1=`192.168.10.100`、wwan up、**经带电 USB HUB**（拓扑 `1-1.4.1`）。当前固件 `ops/build/openwrt-pt952g-4g.bin`（md5 `9a3361e1`）。ext4 overlay + 5gpanel tab 版保留；WiFi/PCIe 已移除。
+- **✅ WWAN 从 5G 换成 4G 棒（17:57，用户决策）**：User 放弃 Unisoc 5G 棒（断电冷启动后 USB 接口 100% 不激活，PORTSC CCS=0，rebind/HCRESET/PHY replay/port-reset/force-disconnect 全部无效——设备固件层面问题，host 软件够不到），改插 ZTE 4G 棒（`19d2:0581` ZTE RNDIS + usb-storage MMC）。
+  - **4G 棒裸连（直连 EHCI）会每 3-12 秒自复位**：枚举→register eth1→拿到 IP→disconnect 循环。排除软件因素（守护脚本、usb-storage、up 频率、DHCP 触发均无关）。
+  - **解法：带电 USB HUB**。插上自带电源的 USB HUB 后（拓扑 `1-1.4.1`），棒子稳定：实测 40 秒掉线计数=0、IP 持续、wwan up。**验证了历史记录第718-722行的结论**（带电 HUB 下 RNDIS 棒能被 netifd 持住而稳定）。
+  - **重要清理**：删除 5G 专用的 `pt952g-wwan-watch` 守护脚本（其 EHCI rebind 逻辑对 4G 有害，会打断设备模式切换）+ rc.local 启动行。4G 完全靠标准 hotplug（`10-wwan`/`10-wwan-net`，已支持 eth1）+ netifd `wwan` DHCP 接口自动连接。**重启实测**：uptime=34s 时 eth1 已拿 IP、wwan up、守护脚本残留=0——无需守护脚本。
+  - **公网说明**：4G 棒路由/DNS 配置正确（default via 192.168.10.1 dev eth1），但公网不通（DNS 超时、ping 公网丢包）——**棒子自身无移动数据服务**（SIM/信号侧问题），非 OpenWrt 适配问题。链路层已无未知项。
+- **✅ WiFi/PCIe 彻底移除（16:35）**：用户放弃 WiFi。移除 kmod-rtl8192ee/rtlwifi/iw/wpad + firmware、内核 `CONFIG_PCIE_REALTEK`/`CONFIG_PHY_RTK_PCIEPHY` 改 not set、DTS `&pcie0`/`&pcie0_phy` disabled、apply_all 删除所有 PCIe/WiFi 注入逻辑并新增 `disable_cfg()` 强制关闭。**收益**：消除 PCIe link 随机失败 + 偶发启动死锁，固件 11MB→9.7MB。**验证**：启动无 PCIe/WiFi 打印、lsmod WiFi=0、PCI 设备空。
+- **5G 守护脚本调试教训（留档）**：深挖发现 EHCI HSE 锁死可软件恢复（`usbpoke w 21214 8` 清 HSE → `w 21210 2` HCRESET，`hcreset TIMEOUT→OK`），但 5G 棒设备侧 USB PHY 不上电（PORTSC CCS=0），所有 host 信号无效——确认设备固件层面问题。另修正过守护脚本 rebind 打断设备 30 秒模式切换的 bug（ENUM_WINDOW=40s），但换 4G 后该脚本整体删除。
 - **存储设计说明（用户问）**：`/overlay` 15.3M（SPI-NAND Flash，持久化配置/软件包）vs `/tmp` 120.6M（RAM tmpfs，临时文件）——嵌入式标准设计，Flash 小而持久、RAM 大而快，合理。需大空间用 extroot。
-- **IPv6 说明（用户问）**：5G RNDIS 只给 IPv4（192.168.9.2），无 DHCPv6-PD 前缀可委派，LAN 下游客户端无法获公网 IPv6（只能 link-local/ULA）。属 5G 设备侧限制。
+- **IPv6 说明（用户问）**：WWAN RNDIS 只给 IPv4，无 DHCPv6-PD 前缀可委派，LAN 下游客户端无法获公网 IPv6（只能 link-local/ULA）。属设备侧限制。
 
 ---
 
