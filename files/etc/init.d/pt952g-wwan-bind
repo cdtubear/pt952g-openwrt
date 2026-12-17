@@ -1,0 +1,64 @@
+#!/bin/sh /etc/rc.common
+# PT952G WWAN bind fallback.
+# The RNDIS dongle's netdev (eth1/usb0/wwan*) can register at boot before
+# netifd/hotplug is fully ready, so the "add" hotplug event is occasionally
+# missed and wwan ends up with no device (ifstatus NO_DEVICE). This is a
+# LIGHTWEIGHT fallback that ONLY binds the netdev and brings wwan up -- it
+# deliberately does NOT rebind/reset the USB controller (that disrupted the
+# ZTE 4G dongle's mode switch when the old 5G watchdog did it).
+# It polls for a bounded time after boot, then exits. Hotplug handles later
+# plug/unplug events; this only covers the boot-time race.
+
+START=96
+PIDFILE=/var/run/pt952g-wwan-bind.pid
+LOG_TAG=pt952g-wwan-bind
+MAX_WAIT=90           # seconds to look for the netdev after boot
+POLL=2
+
+log() { logger -t "$LOG_TAG" "$*"; }
+
+find_netdev() {
+	local d n
+	for d in /sys/class/net/*; do
+		[ -e "$d" ] || continue
+		n=${d##*/}
+		case "$n" in
+			eth1|usb0|wwan0|wwan*) ;;
+			*) continue ;;
+		esac
+		# Must be a USB device (parent links into /sys/bus/usb).
+		readlink -f "$d/device" 2>/dev/null | grep -q '/usb[0-9]' && { echo "$n"; return 0; }
+	done
+	return 1
+}
+
+bind_loop() {
+	local waited=0 dev
+	while [ "$waited" -lt "$MAX_WAIT" ]; do
+		dev=$(find_netdev)
+		if [ -n "$dev" ]; then
+			if [ "$(uci -q get network.wwan.device)" != "$dev" ]; then
+				uci set network.wwan.device="$dev"
+				uci commit network
+				log "bound wwan to $dev (boot fallback)"
+			fi
+			ifup wwan >/dev/null 2>&1
+			log "wwan up on $dev"
+			return 0
+		fi
+		sleep "$POLL"
+		waited=$((waited + POLL))
+	done
+	log "no USB WWAN netdev within ${MAX_WAIT}s; hotplug will handle late plug"
+}
+
+start() {
+	stop >/dev/null 2>&1
+	bind_loop &
+	echo $! > "$PIDFILE"
+}
+stop() {
+	[ -f "$PIDFILE" ] || return 0
+	kill "$(cat "$PIDFILE")" 2>/dev/null
+	rm -f "$PIDFILE"
+}

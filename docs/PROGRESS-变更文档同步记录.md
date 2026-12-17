@@ -1,8 +1,10 @@
 # PT952G 变更—文档同步台账
 
-## 📌 当前总览（2026-12-17 17:57，读本文档先看这里）
+## 📌 当前总览（2026-12-17 18:10，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**，4G 棒（ZTE `19d2:0581` RNDIS）已稳定连接：eth1=`192.168.10.100`、wwan up、**经带电 USB HUB**（拓扑 `1-1.4.1`）。当前固件 `ops/build/openwrt-pt952g-4g.bin`（md5 `9a3361e1`）。ext4 overlay + 5gpanel tab 版保留；WiFi/PCIe 已移除。
+- **设备状态**：✅ **正常运行**，4G 棒（ZTE `19d2:0581` RNDIS）稳定连接：eth1=`192.168.10.100`、wwan up、**经带电 USB HUB**（拓扑 `1-1.4.1`）。当前固件 `ops/build/openwrt-pt952g-4g.bin`（md5 `9543394f`）。ext4 overlay 保留；**5gpanel 网页已按用户要求删除**；WiFi/PCIe 已移除。
+- **✅ 删除 5G 随身 WiFi 网页（18:10）**：用户要求删掉 5G 面板。删除整个 `luci-app-5gpanel` package（菜单/JS tab 版/socat 转发服务/uci-defaults/ACL）+ `config.seed` 的 `luci-app-5gpanel`/`socat` + `ops/scripts/wsl-add-5gpanel.sh`。4G 棒无 Web 管理页需代理，socat 仅服务 5gpanel 故一并删。固件 squashfs 验证：5gpanel 残留 0、socat 残留 0、LuCI/Argon/zh_cn 保留。
+- **✅ 新增开机 WWAN 绑定兜底 `pt952g-wwan-bind`（18:10）**：刷机后发现 eth1 在开机 22.9s 注册早于 netifd/hotplug 就绪，hotplug "add" 事件丢失 → wwan 无 device（NO_DEVICE）。加轻量兜底服务（rc.local 启动，轮询 90s 检测 usbnet→绑定+ifup，**不 rebind/reset USB 控制器**，避免重蹈 5G 守护脚本 rebind 打断设备的覆辙）。**验证**：刷机后开机 uptime=70s，兜底日志 `bound wwan to eth1 (boot fallback)` → wwan up、eth1 IP、网关通，全程无手动干预。
 - **✅ WWAN 从 5G 换成 4G 棒（17:57，用户决策）**：User 放弃 Unisoc 5G 棒（断电冷启动后 USB 接口 100% 不激活，PORTSC CCS=0，rebind/HCRESET/PHY replay/port-reset/force-disconnect 全部无效——设备固件层面问题，host 软件够不到），改插 ZTE 4G 棒（`19d2:0581` ZTE RNDIS + usb-storage MMC）。
   - **4G 棒裸连（直连 EHCI）会每 3-12 秒自复位**：枚举→register eth1→拿到 IP→disconnect 循环。排除软件因素（守护脚本、usb-storage、up 频率、DHCP 触发均无关）。
   - **解法：带电 USB HUB**。插上自带电源的 USB HUB 后（拓扑 `1-1.4.1`），棒子稳定：实测 40 秒掉线计数=0、IP 持续、wwan up。**验证了历史记录第718-722行的结论**（带电 HUB 下 RNDIS 棒能被 netifd 持住而稳定）。

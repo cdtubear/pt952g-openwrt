@@ -1,8 +1,8 @@
 #!/bin/sh
 # PT952G local startup -- runs at every boot from read-only rootfs.
-# WWAN (USB 4G/5G dongle) is handled by the generic hotplug scripts
-# (10-wwan / 10-wwan-net) + the netifd `wwan` DHCP interface; no polling
-# watchdog is needed. The old 5G EHCI-rebind watchdog was removed: its
-# rebinds disrupted the ZTE 4G dongle's mode-switch and are unnecessary with
-# a powered USB hub.
+# WWAN (USB 4G/5G dongle) is bound by hotplug scripts (10-wwan / 10-wwan-net)
+# plus this lightweight boot fallback for the case where the netdev appears
+# before netifd/hotplug is ready. It only binds the interface; it never
+# rebinds the USB controller.
+[ -x /etc/init.d/pt952g-wwan-bind ] && /etc/init.d/pt952g-wwan-bind start >/dev/null 2>&1
 exit 0

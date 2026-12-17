@@ -1,5 +1,0 @@
-#!/bin/sh
-# Enable and start the 5G dongle management port forwarder.
-/etc/init.d/5gpanel-forward enable >/dev/null 2>&1
-/etc/init.d/5gpanel-forward start >/dev/null 2>&1
-exit 0

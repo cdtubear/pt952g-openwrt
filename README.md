@@ -1,16 +1,18 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🟢 当前状态（2026-12-17 17:57）：设备正常运行，4G 棒稳定联网，WiFi 已移除
+> ## 🟢 当前状态（2026-12-17 18:10）：设备正常运行，4G 棒稳定联网，5G 网页已删
 >
-> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **4g**（`ops/build/openwrt-pt952g-4g.bin`，md5 `9a3361e1`，9.7MB）。WiFi/PCIe 彻底移除；ext4 overlay + LuCI（5gpanel tab 版）保留。
-> **WWAN**：ZTE 4G 棒（`19d2:0581` RNDIS）经**带电 USB HUB** 稳定连接：eth1=`192.168.10.100`、wwan up。开机靠标准 hotplug 自动连接，无守护脚本。
+> **设备**：OpenWrt 6.18（r0-58b362c），bank B，固件 **4g**（`ops/build/openwrt-pt952g-4g.bin`，md5 `9543394f`，9.7MB）。WiFi/PCIe 已移除；ext4 overlay 保留；**5gpanel 网页已删除**。
+> **WWAN**：ZTE 4G 棒（`19d2:0581` RNDIS）经**带电 USB HUB** 稳定连接：eth1=`192.168.10.100`、wwan up。开机靠 hotplug + 轻量绑定兜底自动连接。
 > **管理 IP**：`192.168.5.1`；PC 侧静态 IP `192.168.5.100/24` + 关 Windows 防火墙（刷机时设备 wget 需 PC 防火墙关）。SSH `root/password`。
 >
 > ### ✅ 2026-12-17 关键进展
-> - **🎉 WWAN 从 5G 换 4G 棒（17:57）**：用户放弃 Unisoc 5G 棒（断电后 USB 接口不激活，软件无解），改插 ZTE 4G 棒。**4G 棒直连 EHCI 会每 3-12 秒自复位；插带电 USB HUB 后稳定**（实测 40 秒掉线=0、IP 持续、wwan up）。**已删除 5G 专用守护脚本**（rebind 逻辑对 4G 有害），靠标准 hotplug 自动连。重启实测自动恢复 eth1 IP。
+> - **✅ 删除 5G 随身 WiFi 网页（18:10）**：按用户要求删除整个 `luci-app-5gpanel`（菜单/tab JS/socat 转发/ACL）+ `socat` 包。固件验证 5gpanel/socat 残留 0，LuCI/Argon/中文保留。
+> - **✅ 开机 WWAN 绑定兜底**：加 `pt952g-wwan-bind`（rc.local 启动，轮询 90s，只绑定不 rebind），解决开机早期 hotplug 事件丢失导致 wwan NO_DEVICE。刷机后开机实测自动连上 eth1，无需手动。
+> - **🎉 WWAN 从 5G 换 4G 棒（17:57）**：用户放弃 Unisoc 5G 棒（断电后 USB 接口不激活，软件无解），改插 ZTE 4G 棒。**4G 棒直连 EHCI 会每 3-12 秒自复位；插带电 USB HUB 后稳定**（实测 40 秒掉线=0、IP 持续、wwan up）。**已删除 5G 专用守护脚本**（rebind 逻辑对 4G 有害）。
 > - **公网说明**：4G 棒路由/DNS 配置正确，但棒子自身无移动数据服务（SIM/信号侧），公网不通——非适配问题，链路层已无未知项。
 > - **✅ ext4 overlay 持久化修复**：env flag 改存 build-id（绑定固件），sysupgrade 后可靠重建 overlay；正常 reboot 保留数据。详见 PROGRESS 台账。
-> - **✅ 5gpanel tab 切换版固化进固件**：换 5gpanelv2.js 文件名做缓存破坏（旧 JS 被浏览器缓存导致强刷仍是旧版），编进 squashfs。
+> - **（历史）5gpanel tab 切换版**：曾换 5gpanelv2.js 做缓存破坏并编进 squashfs；该网页已于 18:10 按用户要求整体删除，仅留档。
 > - **✅ WiFi/PCIe 已彻底移除（16:35）**：config.seed/内核 config/DTS/apply_all/firmware 全部清除，消除 PCIe 死锁源，固件 11MB→9.7MB。
 > - **存储/IPv6 说明**：`/overlay` 15.3M(Flash) vs `/tmp` 120.6M(RAM tmpfs) 是嵌入式标准设计；WWAN 只给 IPv4 无 DHCPv6-PD，LAN 下游无公网 IPv6（设备侧限制）。
 > - **GitHub 仓库独立化**：清理 fork 残留 + 调试产物，脱离 fork 网络（`fork:false`）。

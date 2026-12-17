@@ -28,9 +28,9 @@ CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
 CONFIG_PACKAGE_luci-theme-argon=y
-# 5G dongle management panel (LuCI menu + socat port forward)
-CONFIG_PACKAGE_luci-app-5gpanel=y
-CONFIG_PACKAGE_socat=y
+# 5G dongle management panel REMOVED 2026-12-17 by user request: the 5G
+# dongle was replaced by a ZTE 4G stick (192.168.10.1) which has no web UI
+# to proxy; luci-app-5gpanel and its socat port-forward are no longer needed.
 # WiFi (on-board RTL8192ER PCIe) REMOVED 2026-12-17 by user request.
 # PCIe link training was randomly unreliable (HW timing); the PCIe controller
 # driver also caused occasional boot deadlocks. No WiFi kmods / iw / wpad.
