@@ -46,18 +46,7 @@ fi
 mkdir -p "$KDIR/files-6.18"
 cp -a "$REPO/rtl960x/patches/kernel-6.18/files-6.18/." "$KDIR/files-6.18/"
 
-# On-board RTL8192ER WiFi (PCIe port0) re-enabled 2026-12-16:
-# keep phy-rtk-pcie.c overlay (the PHY needs the gen1x1/REGMAP_ENDIAN_BIG fix
-# to link at 2.5GHz); PCIe config symbols stay enabled in config-6.18.
-# Under CONFIG_SWAP_IO_SPACE the PCIe PHY MMIO regmap MUST swap back
-# (REGMAP_ENDIAN_BIG) or MDIO DONE polls time out -> phy_init -145 -> no link.
-# Also ENABLE_LTSSM_BIT must be set on reset release or LTSSM stays in DETECT.
-# These were lost once on 2026-12-16 (pristine overlay) -> PCIe dead; verify:
-PHY_OV="$KDIR/files-6.18/drivers/phy/realtek/phy-rtk-pcie.c"
-grep -q 'val_format_endian = REGMAP_ENDIAN_BIG' "$PHY_OV" \
-  || echo "WARN: PCIe PHY overlay missing REGMAP_ENDIAN_BIG -> phy_init -145"
-grep -q 'PHY_RESET_BIT | ENABLE_LTSSM_BIT' "$PHY_OV" \
-  || echo "WARN: PCIe PHY overlay missing ENABLE_LTSSM_BIT -> no link"
+# WiFi/PCIe removed 2026-12-17 by user request; no PHY overlay checks needed.
 
 # Our files-6.18/drivers/watchdog/realtek_otto_wdt.c overlay already contains
 # the upstream v7.x otto-wdt changes (PHASE2 underflow fix, clock enable,
@@ -119,6 +108,19 @@ append_cfg() {
     echo "${sym}=y" >> "$CFGFILE"
   fi
 }
+disable_cfg() {
+  local sym="$1"
+  if grep -qE "^${sym}=" "$CFGFILE"; then
+    sed -i -E "s/^${sym}=.*$/# ${sym} is not set/" "$CFGFILE"
+  elif ! grep -qE "^# *${sym} is not set" "$CFGFILE"; then
+    echo "# ${sym} is not set" >> "$CFGFILE"
+  fi
+}
+# WiFi/PCIe disabled 2026-12-17 by user request. Force off even if upstream
+# or a previous build had them on (incremental builds). Eliminates PCIe link
+# timing failures and the occasional PCIe-probe boot deadlock.
+disable_cfg CONFIG_PCIE_REALTEK
+disable_cfg CONFIG_PHY_RTK_PCIEPHY
 # ext4 writable overlay (jffs2 gives error -77 on this SPI-NAND)
 # NOTE: append_cfg writes to rtl960x/config-6.18 (kernel config layer), which
 # is the correct layer. Do NOT use CONFIG_KERNEL_EXT4_FS in the top-level
@@ -145,92 +147,16 @@ for s in CONFIG_REALTEK_OTTO_WDT CONFIG_WATCHDOG_CORE; do append_cfg "$s"; done
 # reset key input device). All three parents must be enabled.
 for s in CONFIG_GPIOLIB CONFIG_INPUT_KEYBOARD CONFIG_LEDS_GPIO CONFIG_KEYBOARD_GPIO CONFIG_INPUT_EVDEV CONFIG_DEVMEM; do append_cfg "$s"; done
 
-# On-board RTL8192ER 2.4G WiFi (PCIe port0), brought up 2026-12-16.
-# WiFi is enabled as OpenWrt kmod packages (kmod-rtl8192ee etc.) selected via
-# config.seed - do NOT hand-enable CFG80211/MAC80211 here: the mac80211 kmod
-# Makefile opens all needed kernel symbols with the correct =m values, and
-# hand-setting =y triggers non-interactive syncconfig "(NEW)" failures.
+# WiFi/PCIe removed 2026-12-17 by user request (no PCIE_REALTEK / PHY_RTK_PCIEPHY /
+# NL80211 kernel symbols; no kmods). Eliminates the PCIe boot-deadlock source.
 
-disable_cfg() {
-  local sym="$1"
-  if grep -qE "^${sym}=" "$CFGFILE"; then
-    sed -i -E "s/^${sym}=.*$/# ${sym} is not set/" "$CFGFILE"
-  fi
-}
-# PCIe/WiFi: CONFIG_PCIE_REALTEK + CONFIG_PHY_RTK_PCIEPHY stay enabled for the
-# on-board RTL8192ER. The phy-rtk-pcie.c overlay is present so the kernel
-# builds cleanly (no "No rule to make target phy-rtk-pcie.o").
-append_cfg CONFIG_PCIE_REALTEK
-append_cfg CONFIG_PHY_RTK_PCIEPHY
-# CFG80211 exposes new Kconfig symbols; non-interactive syncconfig fails on any
-# un-answered "(NEW)" option, so pin optional ones off explicitly.
-disable_cfg CONFIG_NL80211_TESTMODE
 
-# --- 5a. PCIe/WiFi fixes: authoritative port from Realtek GPL + v6 --------
-# (2026-12-17) Board bring-up uses the full stock rtk_pcie_reset() sequence
-# (MDIO reset on pcie_misc + MAC reset on IP_SEL + stock PHY table + raw MMIO
-# link poll) -- see docs/PT952G-WiFi逆向分析笔记.md section 8. Copy the
-# PCIe controller driver and big-endian rtlwifi efuse patch into the tree.
-PCI_DST="$OW/target/linux/realtek/files-6.18/drivers/pci/controller/pcie-realtek.c"
-[ -f "$REPO/rtl960x/patches/kernel-6.18/files-6.18/drivers/pci/controller/pcie-realtek.c" ] && \
-  cp "$REPO/rtl960x/patches/kernel-6.18/files-6.18/drivers/pci/controller/pcie-realtek.c" "$PCI_DST"
-# big-endian efuse fix (big-endian MIPS byte-swaps EEPROM ID -> no beacon)
-mkdir -p "$OW/package/kernel/mac80211/patches/rtl"
-cp "$REPO/rtl960x/patches/mac80211/999-rtlwifi-efuse-big-endian.patch" \
-   "$OW/package/kernel/mac80211/patches/rtl/999-rtlwifi-efuse-big-endian.patch"
-# default LAN IP 192.168.5.1 (1.1 conflicts with LAN) - files overlay
+# --- 5a. default LAN IP 192.168.5.1 (1.1 conflicts with LAN) - files overlay
 cp "$REPO/files/etc/config/network" "$OW/files/etc/config/network"
 cp "$REPO/files/etc/config/dhcp" "$OW/files/etc/config/dhcp"
 
-# --- 5b. RTL8192EE kmod definition (not in upstream 6.18) ------------------
-# Upstream dropped the rtl8192ee kmod; add it so kmod-rtl8192ee from
-# config.seed can be selected and OpenWrt handles all kernel config symbols.
-#
-# IMPORTANT (KLIB fix, 2026-12-16): the KernelPackage eval MUST be placed in
-# mac80211/Makefile AFTER the `define Build/Compile` (~line 377). Putting the
-# eval in realtek.mk (included at line 98) makes it capture the default
-# Build/Compile without KLIB_BUILD -> backports fails with "kernel headers
-# are incomplete". Also need a config- mapping (so CPTCFG_RTL8192EE=m emits
-# rtl8192ee.ko) and +kmod-rtlwifi-btcoexist (rtl8192ee.ko links btcoexist.ko).
-KMODF="$OW/package/kernel/mac80211/realtek.mk"
-MKMF="$OW/package/kernel/mac80211/Makefile"
-# remove any legacy misplaced eval first
-[ -f "$KMODF" ] && sed -i '\#^$(eval $(call KernelPackage,rtl8192ee))$#d' "$KMODF"
-[ -f "$MKMF" ] && sed -i '\#^$(eval $(call KernelPackage,rtl8192ee))$#d' "$MKMF"
-if [ -f "$KMODF" ] && ! grep -q 'KernelPackage/rtl8192ee' "$KMODF"; then
-  # add to PKG_DRIVERS
-  python3 - "$KMODF" <<'PY'
-import sys
-p=sys.argv[1]; s=open(p).read()
-old='\trtw89-8922ae rtw89-8922au\n'
-new='\trtw89-8922ae rtw89-8922au \\\n\trtl8192ee\n'
-if old in s and '\trtl8192ee\n' not in s:
-    s=s.replace(old,new,1)
-old2='config-$(call config_package,rtl8821ae) += RTL8821AE\n'
-new2=old2+'config-$(call config_package,rtl8192ee) += RTL8192EE\n'
-if old2 in s and 'config_package,rtl8192ee' not in s:
-    s=s.replace(old2,new2,1)
-open(p,'w').write(s)
-PY
-  cat >> "$KMODF" <<'EOF'
-
-define KernelPackage/rtl8192ee
-  $(call KernelPackage/mac80211/Default)
-  TITLE:=Realtek RTL8192EE/RTL8192ER PCIe 2.4G support
-  DEPENDS+= +kmod-rtlwifi-pci +kmod-rtlwifi-btcoexist
-  FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/realtek/rtlwifi/rtl8192ee/rtl8192ee.ko
-  AUTOLOAD:=$(call AutoProbe,rtl8192ee)
-endef
-
-define KernelPackage/rtl8192ee/description
- Kernel support for Realtek RTL8192EE/RTL8192ER PCIe wireless (PT952G on-board WiFi)
-endef
-EOF
-fi
-# eval in Makefile after mac80211 eval (correct KLIB capture point)
-if [ -f "$MKMF" ] && ! grep -q '^$(eval $(call KernelPackage,rtl8192ee))$' "$MKMF"; then
-  sed -i '/^$(eval $(call KernelPackage,mac80211))$/a $(eval $(call KernelPackage,rtl8192ee))' "$MKMF"
-fi
+# --- 5b. RTL8192EE kmod definition REMOVED 2026-12-17 (WiFi abandoned) ----
+# The on-board WiFi is disabled; no mac80211 kmods are injected.
 
 # --- 6. fstools ext4 identification patch --------------------------------
 mkdir -p "$OW/package/system/fstools/patches"
