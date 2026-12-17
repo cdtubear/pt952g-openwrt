@@ -6,7 +6,7 @@ Private key is saved locally to ops/scripts/id_pt952g (git-ignored).
 import sys, time, serial, paramiko, os
 
 PORT = 'COM16'
-HOST = '192.168.1.1'
+HOST = '192.168.5.1'
 KEY_PATH = os.path.join(os.path.dirname(__file__), 'id_pt952g')
 
 def ser_send(ser, cmd, wait=0.5):

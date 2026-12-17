@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 PT952G 快路径升级（OpenWrt 已运行、reboot 已修好时首选）：
-    python sysupgrade_ssh.py <sysupgrade.bin> [--host 192.168.1.1] [--no-config]
+    python sysupgrade_ssh.py <sysupgrade.bin> [--host 192.168.5.1] [--no-config]
 
 By default configuration is KEPT (matches LuCI "Keep settings" checked).
 Pass --no-config only for a clean install (clears password/SSH keys/theme).
@@ -72,7 +72,7 @@ def wait_ssh(host, port=22, timeout=180):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('firmware')
-    ap.add_argument('--host', default='192.168.1.1')
+    ap.add_argument('--host', default='192.168.5.1')
     ap.add_argument('--port', type=int, default=22)
     ap.add_argument('--user', default='root')
     ap.add_argument('--password', default='')

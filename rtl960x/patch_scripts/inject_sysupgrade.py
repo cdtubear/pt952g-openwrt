@@ -43,13 +43,24 @@ pt952g_do_upgrade() {
 	tar xOf "$tar_file" "$board_dir/kernel" > "$kernel" || return 1
 	tar xOf "$tar_file" "$board_dir/root"   > "$root"   || return 1
 
-	# Boot bank B after reboot. U-Boot bootcmd:
+	# Boot bank B in TRIAL-BOOT (protected) mode. U-Boot bootcmd:
 	#   sw_tryactive == 2 -> boot_by_commit (sw_commit selects bank: 0=A, 1=B)
-	#   else              -> boot_by_tryactive (runs en_wdt -> watchdog! avoid)
-	# So set sw_commit=1 + sw_tryactive=2 to boot OpenWrt from bank B without
-	# letting U-Boot enable its watchdog. sw_active is overwritten by U-Boot.
-	fw_setenv sw_commit 1 || return 1
-	fw_setenv sw_tryactive 2 || return 1
+	#   else              -> boot_by_tryactive (runs en_wdt -> arms HW watchdog,
+	#                        sets sw_tryactive=2/sw_active=1, boots bank B)
+	# Set sw_commit=0 + sw_tryactive=1 so a fresh sysupgrade keeps the automatic
+	# rollback safety net: U-Boot arms the HW watchdog; procd's built-in
+	# watchdogd feeds it every 5s (verified 2026-12-16: ubus system watchdog
+	# status=running/timeout=30/frequency=5) and pt952g-bootenv resets
+	# sw_tryactive=1 once userspace is healthy. If the new image hangs in the
+	# kernel (e.g. a PCIe probe deadlock), userspace never feeds the dog ->
+	# HW watchdog resets -> U-Boot boot_by_commit sees sw_commit=0 -> boots
+	# stock bank A automatically. No power cycle / YMODEM recovery needed.
+	#
+	# (Previously this wrote sw_commit=1/sw_tryactive=2 = "committed, watchdog
+	#  disabled" state. That is why a WiFi image hanging at PCIe probe never
+	#  rolled back and had to be recovered via U-Boot YMODEM. Do not do that.)
+	fw_setenv sw_commit 0 || return 1
+	fw_setenv sw_tryactive 1 || return 1
 
 	# mtd write auto-erases first; squashfs goes at the head of rootfs and the
 	# kernel creates rootfs_data (ext4 overlay) from the remaining tail.

@@ -20,7 +20,7 @@ $m.Write("CUAdmin`r"); Start-Sleep -Milliseconds 500; [void](ReadFor 800)
 
 "=== PUSH $Mtd ==="
 # Use nc to push mtd partition to PC listener; run in background on device so shell returns
-$cmd = "cat /dev/$Mtd | nc 192.168.1.2 9000"
+$cmd = "cat /dev/$Mtd | nc 192.168.5.2 9000"
 $out = SendL $cmd 8000
 ($out -replace "`r", "").Trim()
 $m.Close()

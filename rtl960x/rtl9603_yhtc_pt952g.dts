@@ -226,9 +226,16 @@
 	};
 };
 
-/* On-board PCIe WiFi is intentionally disabled (user requirement: no WiFi). */
+/* On-board RTL8192ER 2.4G WiFi on PCIe port0 (stock: reset GPIO 40,
+ * base_addr 0xba000000, "Port0 Link@2.5GHz"). WiFi bring-up resumed 2026-12-16.
+ * Use gen1x1 PHY config to match the stock 2.5GHz link (dtsi default is gen2x1).
+ */
 &pcie0 {
-	status = "disabled";
+	status = "okay";
+};
+
+&pcie0_phy {
+	compatible = "realtek,rtl9607c-revB-gen1x1-pcie-phy";
 };
 
 &pcie1 {

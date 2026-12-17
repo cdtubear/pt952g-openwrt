@@ -18,4 +18,14 @@ uci set network.wwan.metric='10'
 uci set network.wwan.peerdns='1'
 uci commit network
 
+# Put the USB WAN interface into the wan firewall zone so LAN clients get
+# NAT/masquerade once the dongle has uplink. The wan zone may use a named or
+# anonymous section; walk all zones and add wwan to the one named "wan".
+ZONE=$(uci -q show firewall | sed -n 's/^firewall\.\([^.]*\)\.name=.wan.$/\1/p' | head -1)
+if [ -n "$ZONE" ]; then
+    uci -q del_list firewall."$ZONE".network='wwan' 2>/dev/null
+    uci add_list firewall."$ZONE".network='wwan' 2>/dev/null
+    uci commit firewall 2>/dev/null
+fi
+
 exit 0

@@ -179,8 +179,9 @@ static int rtk_phy_init(struct phy *phy)
 	if (ret)
 		goto err_assert_phy_reset;
 
-	/* TODO: Check if ENABLE_LTSSM_BIT need to set here */
-	ret = regmap_set_bits(rtk_phy->regmap, PCIE_PHY_POWER_CTRL_REG, PHY_RESET_BIT);
+	/* Release PHY reset and enable LTSSM so link training can start */
+	ret = regmap_set_bits(rtk_phy->regmap, PCIE_PHY_POWER_CTRL_REG,
+			      PHY_RESET_BIT | ENABLE_LTSSM_BIT);
 	if (ret)
 		goto err_assert_phy_reset;
 
@@ -254,6 +255,8 @@ static int rtk_pcie_phy_probe(struct platform_device *pdev)
 		.val_bits = 32,
 		.reg_stride = 4,
 		.max_register = PCIE_PHY_POWER_CTRL_REG,
+		/* CONFIG_SWAP_IO_SPACE byte-swaps MMIO; swap back for raw MDIO regs */
+		.val_format_endian = REGMAP_ENDIAN_BIG,
 	};
 	struct rtk_phy *rtk_phy;
 	struct device *dev = &pdev->dev;

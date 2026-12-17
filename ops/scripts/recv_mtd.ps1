@@ -1,5 +1,5 @@
 param(
-    [string]$ListenIP = '192.168.1.2',
+    [string]$ListenIP = '192.168.5.2',
     [int]$Port = 9000,
     [string]$OutFile = 'C:\Users\Danny\AppData\Local\Temp\mtd_recv.bin',
     [int]$ExpectBytes = 0

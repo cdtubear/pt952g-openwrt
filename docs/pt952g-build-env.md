@@ -1,5 +1,7 @@
 # 本地编译环境（WSL2 + OpenWrt 源码树）
 
+> **📌 状态（2026-12-17 11:10）**：编译环境地址仍有效（WSL `Ubuntu-D` / `/srv/openwrt`）。当前编译树已含 USB host 修复 + ext4 支持（`config.seed` 已固化 kmod-usb2/core/ohci/kmod-fs-ext4/e2fsprogs）。权威进度见 `PROGRESS-变更文档同步记录.md`。
+
 > 记录时间：2026-12-14。所有数字都是在 `DESKTOP-19OFO0L` 这台机器上实测的，不是模板值。
 > 一句话：**编译全部在 Windows 本机的 WSL2 `Ubuntu-D` 里做，源码树放 `/srv/openwrt`，Windows 侧只负责串口和烧写。绝对不要在 `/mnt/d` 上编译。**
 

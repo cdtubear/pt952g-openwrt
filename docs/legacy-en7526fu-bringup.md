@@ -4,6 +4,7 @@
 > 2026-12-13 早期把 PT952G 误判为 **EcoNet EN7526FU + TcBoot**，据此写了下面这套刷机流程（`192.168.222.250`、UBIFS overlay、MT7603E WiFi、`2RDH` 头修正等）。
 > 实际机器是 **Realtek RTL9607C + U-Boot 2011.12**：管理地址 `192.168.1.1`、ext4 overlay、**板上没有 WiFi radio**、刷写走 U-Boot `loady`/YMODEM 或 sysupgrade。
 > 下面内容仅作历史留档，**不要照做**。当前状态请看仓库根目录 `README.md` 与 `docs/pt952g-usb-progress.md`。
+> 📌 **IP 迁移（2026-12-17）**：OpenWrt 管理地址已从 `192.168.1.1` 改为 **`192.168.5.1`**（1.1 与局域网设备冲突）。本文中的 `192.168.1.1` 是当时的历史地址，原厂 bank A 仍用它；OpenWrt bank B 一律用 `192.168.5.1`。
 > （其中"原厂凭证""GPON 光口不可用""LED 归交换机引擎""USB 需要私有上电序列"这几条结论仍然成立。）
 
 ---

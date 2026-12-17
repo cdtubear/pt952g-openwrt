@@ -22,11 +22,17 @@ config bridge-vlan 'lan_vlan'
 config interface 'lan'
 	option device 'switch.1'
 	option proto 'static'
-	list ipaddr '192.168.1.1/24'
+	list ipaddr '192.168.5.1/24'
 	option ip6assign '60'
 
 config interface 'wwan'
+	# The USB 5G/RNDIS dongle boots slower than OpenWrt. Do NOT autostart a
+	# DHCP interface with no device -- netifd reports ERROR: NO_DEVICE in
+	# LuCI's Interfaces page and keeps retrying. Instead: hotplug.d/net/
+	# 10-wwan-net sets device + ifup as soon as usb0 appears. autostart=0
+	# keeps it quiet until then; the explicit ifup in hotplug still works.
 	option proto 'dhcp'
 	option defaultroute '1'
 	option metric '10'
 	option peerdns '1'
+	option autostart '0'

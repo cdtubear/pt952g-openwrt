@@ -1,7 +1,7 @@
 ﻿param(
     [Parameter(Mandatory=$true)][string]$Sysupgrade,
     [string]$Port = 'COM16',
-    [string]$PcIP = '192.168.1.2',
+    [string]$PcIP = '192.168.5.2',
     [int]$HttpPort = 8000,
     [switch]$SkipEnv,
     [switch]$Reboot
@@ -42,7 +42,7 @@ $rSize = (Get-Item -LiteralPath (Join-Path $work 'root.bin')).Length
 Say "kernel.bin md5=$kMd5 size=$kSize"
 Say "root.bin   md5=$rMd5 size=$rSize"
 
-# ---- 2. 起 HTTP 服务（PC 侧 192.168.1.2:8000） -------------------------
+# ---- 2. 起 HTTP 服务（PC 侧 192.168.5.2:8000） -------------------------
 $srv = Start-Process -FilePath 'python' -ArgumentList @(
     '-m', 'http.server', "$HttpPort", '--bind', '0.0.0.0', '--directory', $work
 ) -WindowStyle Hidden -PassThru

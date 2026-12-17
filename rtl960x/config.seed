@@ -2,6 +2,15 @@ CONFIG_TARGET_realtek=y
 CONFIG_TARGET_realtek_rtl960x=y
 CONFIG_TARGET_realtek_rtl960x_DEVICE_yhtc_pt952g=y
 CONFIG_CCACHE=y
+# --- USB host controller (RTL9607C EHCI/OHCI) -----------------------------
+# These were missing from config.seed, causing the whole USB subsystem to be
+# left out of every image -> "network device not found" for the 5G dongle.
+# Required: kmod-usb2 (EHCI) + kmod-usb-ohci + kmod-usb-core. The generic
+# kernel config default has USB_SUPPORT=n; apply_all.sh forces it =y.
+CONFIG_PACKAGE_kmod-usb-core=y
+CONFIG_PACKAGE_kmod-usb2=y
+CONFIG_PACKAGE_kmod-usb-ohci=y
+# --- USB device-side protocols (RNDIS/CDC/QMI/serial) ---------------------
 CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-rndis=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
@@ -28,3 +37,8 @@ CONFIG_PACKAGE_kmod-rtlwifi=y
 CONFIG_PACKAGE_kmod-rtlwifi-pci=y
 CONFIG_PACKAGE_iw=y
 CONFIG_PACKAGE_wpad-basic-mbedtls=y
+# --- ext4 writable overlay (jffs2 gives ECC error -77 on this SPI-NAND) ---
+# preinit/79_pt952g_ext4_overlay formats mtd8 as ext4 on first boot; fstools
+# patch detects ext4 magic; these two packages provide ext4.ko + mkfs.ext4.
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_e2fsprogs=y

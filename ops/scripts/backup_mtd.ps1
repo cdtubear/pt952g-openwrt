@@ -1,7 +1,7 @@
 param(
     [string]$Port = 'COM16',
     [string[]]$Mtds = @('mtd1'),
-    [string]$PcIP = '192.168.1.2',
+    [string]$PcIP = '192.168.5.2',
     [int]$PerMtdSec = 120
 )
 $ErrorActionPreference = 'Stop'

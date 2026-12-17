@@ -1,0 +1,68 @@
+#!/bin/sh /etc/rc.common
+# PT952G watchdog feeder for trial-boot auto-rollback.
+#
+# Background (see docs/PROGRESS "回退机制修复"):
+#   U-Boot env sw_commit=0/sw_tryactive=1 (trial boot) -> bootcmd runs
+#   boot_by_tryactive -> `run en_wdt` arms the SoC watchdog (~50s) then boots
+#   bank B (OpenWrt). If OpenWrt hangs during early boot (e.g. PCIe probe
+#   deadlock), nobody feeds the watchdog -> it resets the board -> U-Boot
+#   boot_by_commit sees sw_commit=0 -> boots stock bank A (auto rollback).
+#
+#   The catch: a HEALTHY OpenWrt must feed the watchdog too, otherwise it
+#   reboots every 50s (historical 2026-12-15 22:55 incident). This daemon
+#   opens /dev/watchdog0 and pings it, but ONLY while the system looks healthy.
+#   If userspace never reaches this script (kernel hang), no ping happens and
+#   the rollback path works as intended.
+#
+# Health gate: require the LAN bridge iface (switch.1) to have an address and
+# netifd to be running. Extend here if needed. Fail-safe: if the health check
+# fails we simply do NOT ping -> watchdog fires -> rollback to stock.
+#
+# NOTE: only effective when env is in protected trial-boot state (0/1) AND
+# the kernel watchdog driver does not already hold the device open. Verify
+# on-device before relying on it: `fuser /dev/watchdog0`.
+
+START=95
+STOP=10
+
+WDT=/dev/watchdog0
+PIDFILE=/var/run/pt952g-watchdog.pid
+INTERVAL=10
+
+feed_loop() {
+	local healthy
+	while :; do
+		# Health gate: LAN up (switch.1 has an IPv4) and netifd alive.
+		healthy=1
+		ip -4 addr show switch.1 2>/dev/null | grep -q 'inet ' || healthy=0
+		pgrep -x netifd >/dev/null 2>&1 || healthy=0
+
+		if [ "$healthy" -eq 1 ]; then
+			printf 'V' > "$WDT" 2>/dev/null || {
+				logger -t pt952g-wdt "watchdog ping failed"
+				exit 1
+			}
+		fi
+		sleep "$INTERVAL"
+	done
+}
+
+start() {
+	[ -e "$WDT" ] || {
+		logger -t pt952g-wdt "no $WDT, not starting feeder"
+		return 0
+	}
+	# do not start twice
+	[ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null && return 0
+	feed_loop &
+	echo $! > "$PIDFILE"
+	logger -t pt952g-wdt "watchdog feeder started (interval ${INTERVAL}s)"
+}
+
+stop() {
+	[ -f "$PIDFILE" ] || return 0
+	kill "$(cat "$PIDFILE")" 2>/dev/null
+	rm -f "$PIDFILE"
+	# Writing 'V' with Magic Close char 'D' would disable; but U-Boot owns the
+	# HW timer, so we just stop pinging and let it fire if env is trial boot.
+}

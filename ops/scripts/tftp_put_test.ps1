@@ -1,4 +1,4 @@
-param([string]$Port='COM16',[string]$Mtd='mtd1',[string]$PcIP='192.168.1.2')
+param([string]$Port='COM16',[string]$Mtd='mtd1',[string]$PcIP='192.168.5.2')
 $m = New-Object System.IO.Ports.SerialPort $Port,115200,'None',8,'One'
 $m.ReadTimeout = 100
 $m.DtrEnable = $false; $m.RtsEnable = $false

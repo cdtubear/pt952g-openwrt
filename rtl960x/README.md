@@ -1,5 +1,7 @@
 # PT952G on OpenWrt mainline (realtek/rtl960x)
 
+> **Status (2026-12-17 11:10)**: This tree is the authoritative source for the build tree patches. `config.seed` now pins USB host (kmod-usb2/core/ohci) + ext4 (kmod-fs-ext4/e2fsprogs); `apply_all.sh` pins USB_SUPPORT/PHY config; `files/lib/preinit/79_pt952g_ext4_overlay` formats mtd8 as ext4. Device is currently down (ext4-v2 sysupgrade hang), awaiting power-cycle. See root `README.md` / `docs/PROGRESS-变更文档同步记录.md` for current state. GPON/OMCI/VoIP are out of scope by user decision.
+
 This directory contains everything needed to add Youhua **PT952G** (board `PT936G REV1.0`) to the
 **realtek/rtl960x** subtarget of OpenWrt main. It is applied on top of a clean upstream checkout by
 `.github/workflows/build.yml`.
@@ -55,7 +57,7 @@ Bank A (`k0`/`r0`) stays untouched; only bank B is written.
 - `/overlay` is **ext4** (19.2 MB). jffs2 always fails on this SPI-NAND with `error -77`, so the
   overlay needs the `fstools` ext4-identify patch plus a pre-formatted ext4 image written to
   `rootfs_data` (see `docs/pt952g-openwrt-install.md`).
-- LuCI is installed: `http://192.168.1.1`, `root` / `pt952g123`.
+- LuCI is installed: `http://192.168.5.1`, `root` / `pt952g123`.
 - Reset button works (`gpio1` line 5, GPIO 549, active low).
 - Flashing: **serial YMODEM through U-Boot `loady`** is the only reliable path right now.
   `tftpboot` cannot be used from U-Boot (the switch chip is not initialised there, so the LAN ports

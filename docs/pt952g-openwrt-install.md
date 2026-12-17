@@ -1,8 +1,10 @@
 # PT952G（友华 YHTC）OpenWrt 安装现状与维护手册
 
-最后更新：2026-12-14 21:00
+> **📌 当前状态（2026-12-17 11:10）**：下文"USB 复位不通过/以太网不通"已全部过时——LAN 12-15 打通、USB host 12-17 修复、PCIe/WiFi 12-17 打通。设备当前宕机待断电（刷 ext4-v2 后死锁）。权威进度见 `README.md` 与 `PROGRESS-变更文档同步记录.md`。刷机前提：PC 静态 IP 192.168.5.100 + 临时关防火墙。
 
-> **当前状态一句话**：系统已经能跑（NAND 银行 B + ext4 overlay + LuCI + 复位键，4 个 LAN 口 DSA 已配），但 **USB 控制器复位不通过**、**以太网数据面不通**这两项还没解决。
+最后更新：2026-12-14 21:00（历史快照）
+
+> **历史状态快照**：系统已经能跑（NAND 银行 B + ext4 overlay + LuCI + 复位键，4 个 LAN 口 DSA 已配），但 **USB 控制器复位不通过**、**以太网数据面不通**这两项还没解决。
 > 进度归档见 [`pt952g-usb-progress.md`](pt952g-usb-progress.md)，总览见仓库根 `README.md`。
 
 ## 一、现在这台机器是什么
@@ -36,14 +38,14 @@
 
 ## 三、日常使用
 
-- 地址：`http://192.168.1.1`（LuCI），`ssh root@192.168.1.1`
+- 地址：`http://192.168.5.1`（LuCI），`ssh root@192.168.5.1`
 - 账号：`root` / `pt952g123`（**建议自己改**：`passwd`）
 - 端口映射（面板丝印 → netdev）：
   - 「1-千兆」= lan1（唯一千兆，**LAN**）
   - 「2-百兆」= lan2（LAN）
   - 「3-百兆」= lan3（LAN）
   - 「4-百兆」= lan4 = **WAN**（VLAN 2 / `switch.2`，DHCP 客户端）
-- **没有 `br-lan`**：LAN 是 DSA 端口组 `switch.1`，`192.168.1.1/24` 直接配在 `switch.1` 上
+- **没有 `br-lan`**：LAN 是 DSA 端口组 `switch.1`，`192.168.5.1/24` 直接配在 `switch.1` 上
 - 包管理：`apk`。离线安装可用 PC 上的本地仓库：`_build/apkrepo`（117 个 apk + `packages.adb`）
 - **复位键：已驱动可用**。DTS 里 `keys/reset = <&gpio1 5 GPIO_ACTIVE_LOW>`（`linux,code = KEY_RESTART`，实测 GPIO 549），由 `kmod-gpio-button-hotplug` 接管。行为沿用 `/etc/rc.button/reset`：短按（<1s）重启，长按 ≥5s 恢复出厂。
 - **冷启动**：OpenWrt 里 `reboot -f` 会导致热复位后 SPL 卡死、串口全无输出，**必须拔电冷启动**。

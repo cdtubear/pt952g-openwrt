@@ -1,0 +1,4 @@
+
+===== FIRING wifi up at 3s =====
+wifi up
+root@OpenWrt:~# 

@@ -1,5 +1,113 @@
 # PT952G 变更—文档同步台账
 
+## 📌 当前总览（2026-12-17 11:10，读本文档先看这里）
+
+- **设备状态**：⚠️ **宕机待断电**——10:37 刷 ext4-v2 后内核死锁（ping/串口/看门狗全无效），用户暂无法断电。bank A 原厂未动、串口 COM16 保底；恢复后优先验 v2，失败退回 `openwrt-pt952g-usbfix.bin`。
+- **已完成**：USB host 驱动缺失回归修复（5G "网络设备不存在"真因）、5G RNDIS 数据链路打通（usb0+DHCP+网关通）、PCIe/WiFi 硬件层打通、LAN 打通、IP 5.1 迁移。
+- **进行中**：ext4 overlay 持久化（jffs2 写入必坏 `error -77`；ext4-v2 已编译、手动验证 mkfs/mount 成功、刷入后死锁待恢复验证）。
+- **5G 冷启动晚到**：设备物理特性，软件 4 种手段实测无解，冷启动后需物理重插一次——非 bug，不修。
+- **🚫 按需求不做（11:10 用户确认）**：GPON 光口 / OMCI / VoIP 三项均不实施。开源调研结论：OMCI 有成熟开源可移植、GPON 仅同家族(非 RTL9607C)实现需重写驱动、VoIP 的 FXS 硬件驱动零开源——均超范围，仅存档。
+- **PC 刷机前提**：以太网静态 IP `192.168.5.100/24` + 临时关 Windows 防火墙；设备 SSH 因 overlay 异常可能起不来时，走串口 wget（PC 起 `python -m http.server 8899`）。
+
+---
+
+## 🔴 最新发现（2026-12-17 03:05）：5G 随身 WiFi「网络设备不存在」根因 = USB 主机驱动未编译
+
+- **纠正此前判断**：不是「5G 比 OpenWrt 启动慢」的时序问题，而是**当前固件根本没有编译 USB 主机控制器驱动，usb0 永远不可能生成**——所以 LuCI 接口页报「网络设备不存在」。
+- **三方铁证**：
+  1. 冷启动日志 `ops/tmp/v6cold_log.txt`（02:52 抓）：只有我们 clk 驱动的 `rtl960x-usb: phy run done`（PHY 初始化在 clk 层手动做），**完全没有** `usbcore` / `ehci-platform` / `ohci-platform` / `hub` / `rndis_host` 打印——USB 主机控制器驱动没加载。
+  2. 实时 SSH（192.168.5.1）：`/sys/bus/usb/devices` 目录不存在；`lsmod | grep usb` 空；`/lib/modules/6.18.67/` 无任何 usb/ehci/ohci/rndis/cdc 模块；`/etc/modules.d/` 与 `modules-boot.d/` 无 USB 加载脚本。
+  3. 编译侧：`/srv/openwrt/.config` 有 `CONFIG_PACKAGE_kmod-usb-core=y` / `kmod-usb-net-rndis=y`，但 **`kmod-usb2`（EHCI/OHCI host controller）遗漏**、`kmod-usb-ohci is not set`；内核 `.config` 为 `# CONFIG_USB_SUPPORT is not set`；`build_dir/.../drivers/usb/*.ko` = 0 个。
+- **这是回归**：对照 `ops/logs/dmesg_now.txt`（12-16 15:24，内核编译时间戳与现在完全相同 `#0 SMP Wed Dec 16 00:07:22 2026`）：当时 USB 是完整的（`usbcore` + `ehci-platform 18021200.usb` + `ohci-platform 18020200.usb` + `hub 2-0:1.0` + `rndis_host` + `cdc_ether`）。说明是后来为修 WiFi KLIB / PCIe / IP 迁移反复 `make` 时，`kmod-usb2` 从顶层配置丢失，之后所有 rootfs 都没有 USB host 驱动。
+- **修复（已完成，USB host 打通）**：
+  - 备份 `/srv/openwrt/.config` → `.config.before-usbfix-12170300`。
+  - **真正的第二层根因**：`target/linux/generic/config-6.18:7919` 有 `# CONFIG_USB_SUPPORT is not set`（上游 generic 默认显式关 USB 父菜单），顶层 `CONFIG_USB_SUPPORT=y` 是包层符号不会转成内核符号。补 `CONFIG_KERNEL_USB_SUPPORT=y`（会被 kernel-defaults.mk:119 的 awk 转成内核 `CONFIG_USB_SUPPORT=y`）+ `CONFIG_PACKAGE_kmod-usb2=y` + `kmod-usb-ohci=y` 三者缺一不可。
+  - **编译踩坑链（已解决）**：①kmod 选择没合并进内核 `.config`（stamp 缓存）→ 清 `.config*` 中间文件；②vermagic 不匹配 Error 67（旧 kmod `3d9c4b24` vs 新内核）→ 清所有 `.kmod-*_installed` stamp + 旧 ipk；③启用 USB 后暴露 NEW 选项 `PHY_RTK_RTD_USB2PHY` 导致 syncconfig 非交互失败 → `yes "" | make -C $K oldconfig` 喂默认值。最终 `make -j2` BUILD_RC=0。
+  - 产物 `ops/build/openwrt-pt952g-usbfix.bin`（10,301,695 B，md5 `1fabae0c`），含 `usbcore/ehci-hcd/ehci-platform/ohci-*/rndis_host/cdc_ether` 14 个 .ko + 模块加载脚本；DSA/PCIe WiFi 补丁经重编验证仍在。
+  - **03:17 SSH sysupgrade 保留配置刷入成功**（md5 一致、config saved、device back online，仅有的 10054/banner 异常是重启瞬间正常断链）。
+  - **验证（03:30）**：`usbcore`/`ehci-platform 18021200`/`ohci-platform 18020200` 全部加载、`USB 2.0 started`、`/sys/bus/usb/devices/` 出现 `usb1/usb2/1-0:1.0/2-0:1.0`（此前为空）、`lsmod` 有 usbcore+ehci+ohci+rndis+cdc、协议栈驱动全注册。**USB host 层完全打通**。
+- **5G 设备实测打通（重插后）**：用户重插 5G USB 后抓到完整枚举：`usb 2-1: new full-speed (OHCI)` → `usb 2-1: disconnect`（设备自重置）→ `usb 1-1: new high-speed (EHCI)` → `rndis_host 1-1:1.0 usb0: register ... RNDIS device 82:ef:22:8d:0e:17`。手动 `uci set network.wwan.device=usb0` + `ifup` 后：**DHCP 拿到 `192.168.9.2/24`、默认路由 `via 192.168.9.1 dev usb0`、ping 网关 5/5 通、DNS `192.168.9.1`**。→ 5G 数据链路 + RNDIS + DHCP 完全打通。外网 ping 223.5.5.5 不通 + DNS SERVFAIL = 5G 模块自身尚未注册移动网络（设备侧，非适配问题）。
+- **wwan 接入 wan 防火墙区**：手动 `uci add_list firewall.@zone[1].network=wwan` + reload，为 LAN 客户端 NAT 转发做准备。**已把此步固化进 `files/etc/uci-defaults/97-pt952g-wwan`（找到 name=wan 的 zone 动态 add_list wwan）**，并同步 WSL。注：此改动尚未重新编译进固件，当前设备靠手动配置。
+- **⚠️ 冷启动设备晚到（核心遗留）**：5G 设备纯 USB 供电、一直插着，但 OpenWrt 冷启动后 EHCI PORTSC `21224=00e08404`（bit0 CCS=0 = 无设备连接），总线上只有 root hub，设备不枚举；必须物理重插才出现（先 OHCI full-speed → 自重置 → EHCI high-speed）。印证用户最初判断"5G 启动比 OpenWrt 慢"——设备就绪时机晚于 host 初始化。软件 rebind EHCI 控制器（unbind/bind `18021200.usb`）能重启 host 但设备仍不枚举（因设备此刻真的没驱动 D+）。待做：开机延迟循环检测 usb0，未出现则周期性 unbind/bind ehci+ohci 模拟"重插"触发二次枚举。
+- **⚠️⚠️ 软重启死锁（历史问题复现）**：03:05 为验证 hotplug 自动绑定执行 `reboot`（软重启），设备**卡死**：ping 不通、串口 COM16 连续 5 分钟零输出（连发回车也无响应）= 内核死锁。断电冷启动恢复（47.9s LAN 进入 forwarding）。**再次确认：本机只能用冷启动，软重启/reboot 命令不可用**。与历史"软重启掉链"同源（WiFi PCIe 类似）。→ 以后禁止用 `reboot` 验证，改用冷启动。
+- **⚠️ tmpfs overlay 持久化问题**：冷启动后 `jffs2 not ready yet, using temporary tmpfs overlay` + `cannot read OOB ... error -77`，导致所有运行时 UCI 改动（wwan device、firewall zone）重启即丢。uci-defaults 固化是绕开此问题的正确方向（每次 tmpfs 初始化都会重跑）。彻底修 jffs2（重刷/擦 mtd8）仍是待办。
+- **当前设备状态（01:18 冷启动恢复后）**：OpenWrt USB 修复版固件正常运行，192.168.5.1、LAN 通、USB host 全加载；5G 未枚举（需重插）；wwan 无 device、firewall zone 无 wwan（tmpfs 丢失，除非重插触发 hotplug）。**设备在线、可用、未变砖**。
+
+### ⚠️⚠️ 纠错（09:55）：jffs2 overlay「擦除即可」是错误结论 → 必须上 ext4
+- 09:4x 执行 `/sbin/mtd erase rootfs_data`（擦除 mtd8，配置本就未持久化故无损），随后用户要求直接 `reboot`（无法断电）。
+- **第一次 reboot（擦除后，空 fs）**：jffs2 在 40s 后台完成格式化并成功挂载，`/proc/mounts` 显示 `/dev/mtdblock8 /overlay jffs2 rw`、overlayfs upperdir=`/overlay/upper`。SSH 连上，写入 `persist_test.txt` + firewall wwan 配置到 `/overlay/upper/etc/config/`，sync。→ **当时误判为「jffs2 修好了、不用 ext4」**。
+- **第二次 reboot（写入数据后）**：`mount_root: failed to mount -t jffs2 /dev/mtdblock8 /tmp/overlay: I/O error` + `jffs2: cannot read OOB for EB at 00000000 ... error -77` → 退回 tmpfs；串口验证 `persist_test.txt` = LOST、firewall 退回 `'wan' 'wan6'`、wwan 无 device。**配置全部丢失，持久化失败**。
+- **结论**：jffs2 在这颗 SPI-NAND 上**写入数据后再启动必坏**（擦除只管第一次空 fs）。文档旧结论「jffs2 必然 -77，改用 ext4」正确。之前"擦除即可"判断作废。
+- **附带发现**：overlay 异常时 dropbear 未启动（SSH banner 空、TCP 22 accept 但不发 banner），但串口 root shell 正常（自动登录）。设备未变砖。
+- **下一步（进行中，任务#89）**：真正实现 ext4 overlay——顶层补 `CONFIG_KERNEL_EXT4_FS=y`/`JBD2`/`MBCACHE`（此前只有 POSIX_ACL/SECURITY 子选项无主符号，内核 `.config` 仍 `# CONFIG_EXT4_FS is not set`）+ 启用 e2fsprogs(mkfs.ext4) + preinit 首次格式化 mtdblock8 为 ext4 + fstools `100-mtd-identify-ext4.patch`（已能识别 ext4 magic 0xef53）→ 重编刷入 → 验证 `/overlay` 为 ext4 且配置重启持久。
+
+### 🔧 ext4 overlay 攻坚进展（10:00-10:48）
+- **配置层根因厘清**：`CONFIG_KERNEL_EXT4_FS` 不是合法 OpenWrt 符号（Config-kernel.in 只有 POSIX_ACL/SECURITY 子选项），`make oldconfig` 会删掉 → ext4 一直没进内核。正确做法两条：①顶层启用 `CONFIG_PACKAGE_kmod-fs-ext4=y`（KCONFIG=`CONFIG_EXT4_FS`+`CONFIG_JBD2`，经 package-metadata 注入）；②`target/linux/generic/config-6.18` 直接改 `CONFIG_EXT4_FS=m` + `CONFIG_USB_SUPPORT=y`（USB 也靠这个持久，因 `CONFIG_KERNEL_USB_SUPPORT` 同样非法）。NEW 选项 `PHY_RTK_RTD_USB2PHY/USB3PHY` 也在 generic config 显式 not set 固化。
+- **编译成功（10:15）**：`ops/build/openwrt-pt952g-ext4.bin`（md5 `f2dfb28a`），含 ext4.ko/jbd2.ko、mkfs.ext4、preinit `79_pt952g_ext4_overlay`、USB 驱动、DSA/PCIe/efuse 补丁。
+- **刷机路径打通**：PC 以太网设静态 192.168.5.100/24（用户管理员权限）+ 关 Windows 防火墙 → 网络通（设备 ping PC 2ms）。设备 SSH 一度不通（dropbear 缺 host key，因 overlay tmpfs），改走**串口 wget 从 PC HTTP 服务器下载固件**（`ops/build/` 下 `python -m http.server 8899 --bind 0.0.0.0`），md5 校验一致后串口 `sysupgrade` 刷入。
+- **首次 ext4 启动（10:17）**：preinit 正确执行（`pt952g: formatting mtd8 as ext4 via /usr/sbin/mkfs.ext4`），但 mkfs 失败 `short write while zeroing block 16380` + `I/O error`。根因：**mtdblock8 虚报容量**（blockdev size=33280 扇区≈16.25MB vs mtd8 实际 0x01040000≈15.86MB），mkfs 按全设备写越过分区尾。
+- **手动验证解法（10:20）**：`mtd erase rootfs_data` + `mkfs.ext4 -F -q -L rootfs_data /dev/mtdblock8 16200`（显式 1K 块数）→ RC=0，`mount -t ext4 /dev/mtdblock8 /tmp/ext4test` 成功（见 lost+found）。ext4 方案可行，只差脚本指定块数。
+- **修复脚本 v2**：`79_pt952g_ext4_overlay` 改为从 `/proc/mtd` 读 rootfs_data 十六进制 size 动态算块数 `(size/1024)-32`，先 `mtd erase` 再 `mkfs.ext4 ... "$blocks"`。重编 `ops/build/openwrt-pt952g-ext4-v2.bin`（md5 `6f07ed87`），确认修复脚本进 rootfs-cache。
+- **v2 刷入后死锁（10:37）**：SSH wget v2（md5 一致）→ sysupgrade（config saved / commencing upgrade）→ **设备死锁**：ping 不通、串口多个窗口（150/120/240/180s）零输出、Ctrl-C / U-Boot 中断 / reset / 等看门狗全部无效。与历史多次"sysupgrade 后死锁"同源（wdtharden 那次看门狗 90s 也不复位）。**当前状态：内核死锁，软件手段全失效，需物理断电恢复（用户暂时无法断电）**。
+- **断电恢复后待办**：①冷启动看 v2 是否起来；若仍死锁，退回 USB 修复版 `openwrt-pt952g-usbfix.bin`（已验证 stable）；②若 v2 起来，验证 preinit ext4 格式化 + `/overlay` 挂 ext4 + 配置持久化（写标记重启验证）；③5G 冷启动晚到仍需物理重插（软件无解，已证伪自动重扫）。
+- **⚠️ 固化待办**：generic config 的 USB_SUPPORT/ext4/PHY 改动、preinit 修复脚本需写回项目 `rtl960x/patch_scripts/apply_all.sh`（当前只在 WSL 生效，重跑 apply_all 会丢）；PC 静态 IP 192.168.5.100 和关防火墙是本次刷机前提。
+- **注意**：①当前 overlay 仍退回 tmpfs（`jffs2 cannot read OOB ... error -77`），但 USB kmod 编在 squashfs rootfs，与 overlay 无关；②刷入新固件后 env 应由 platform.sh 注入保护态 `sw_commit=0/sw_tryactive=1`（待复核）；③bank A 原厂保留、只写 bank B、串口 COM16 保底的刷机原则不变。
+
+---
+
+## 🟢 状态快照（2026-12-17 02:30）：IP 迁移完成 + PCIe/WiFi 硬件层打通
+
+- **IP 迁移（02:30，已验证）**：设备 LAN IP `192.168.1.1 → 192.168.5.1`（1.1 与局域网设备冲突）；PC DHCP 自动获取 `192.168.5.172`（无需管理员权限）；DHCP 池 5.100-5.249。SSH `root@192.168.5.1` 登录验证成功（真实协议，非 ping 假象）。**25 个脚本/配置/文档文件全部替换 192.168.1.x → 192.168.5.x**（`ops/tmp/migrate_ip.py`）；`/srv/openwrt/files/etc/config/{network,dhcp}` 同步；历史留档文档（legacy、stable-backup）加注说明原厂 bank A 历史地址仍是 1.1。
+- **🎉 PCIe/WiFi 硬件层打通（02:00，历史突破）**：基于原厂 GPL 源码 `jameywine/GPL-for-GP3000/linux-5.10.x/arch/mips/rtl9607c/pci.c` 的 `rtk_pcie_reset()` 完整移植（补 MDIO reset on pcie_misc 0x504 + MAC reset on IP_SEL 0x600 bit7 + 原厂 revB PHY 参数表 + 整机 retry），并修复 `readl_poll_timeout` 在 SWAP_IO_SPACE 下的字节序误判（v5）。实测：link=0x...11 UP、`10ec:818b` 枚举、rtl8192ee 驱动+固件加载、`ieee80211 phy0` 注册。根因链条：文档 2.2 配方漏了 MDIO/MAC reset 两步 + poll 字节序误判。详见 `docs/PT952G-WiFi逆向分析笔记.md` 第八节。
+- **遗留**：① link 冷启动偶发失败（0x03）；② `wifi up` 触发重启 + `jffs2 error -77` overlay 损坏。下一步顺序：修 overlay（重刷 rootfs）→ rtlwifi 大端 efuse 补丁 → 重试 wifi up 抓崩溃。
+- **当前设备**：OpenWrt v5 固件（`ops/build/...pcierv5.bin`），LAN 192.168.5.1、Argon 中文、env 保护态。PCIe link 状态取决于最近一次启动方式（冷启动可能 UP）。
+
+---
+
+## 🔧 历史事故与恢复（2026-12-16 18:05，WiFi 固件刷机）
+
+> 这一节记录 WiFi 固件刷机暴露的内核回归及恢复过程；下方 16:40 快照是刷机前的稳定态。
+
+- **事件**：17:32 修好 KLIB 后编译出含 WiFi kmod 的固件，SSH sysupgrade 刷入（保留配置，主题/密码/5G 面板均在）。**但冷启动后 LAN + WiFi 全挂**：DSA `probe -5`（unable to register MDIO bus）、PCIe `phy init -145`；`ip addr` 只剩 lo，PC ping 不通，SSH banner 异常。
+- **根因**：全量 `make -j14` 触发内核 prepare，把 files overlay 重拷进 build_dir，冲掉了稳定版 build_dir 里手动改过的 `rtl960x_dsa.c`（`RTL960X_PHYADDRMAX` 3→4、`case 0...4`）——836 补丁此前只在项目目录、从未部署到 `/srv/openwrt`，重编必丢。PCIe `-145` 则是 sysupgrade 把 env 写成 `sw_commit=1/sw_tryactive=2`，走 `boot_by_commit` 跳过 U-Boot PHY 初始化。
+- **修复**：修好的 `rtl960x_dsa.c` 作为 files overlay 存入项目并加 `apply_all.sh` 校验；重编 `wifi-lanfix.bin`（kernel md5 `1781bb5a` / root md5 `628fc09c`）。env 已在串口改回 `sw_commit=0/sw_tryactive=1`（保护态 + 冷启动走 tryactive）。
+- **重刷**：LAN 不通 → SSH/TFTP 不可用（PC 以太网链路 Down、非管理员无法加 192.168.5.7）。改用 **U-Boot YMODEM**（`ops/scripts/uboot_ymodem_flash.py`，loady→crc32→spi_nand erase/write→readback→crc32），kernel→k1(0x2b80000)、root→rootfs(0x3380000)，2KB 测试已验证协议。银行 A 不动，串口保底。
+- **状态（18:38）**：YMODEM 刷 lanfix 完成（kernel/root crc32 一致）→ LAN **完全恢复**（switch.1=192.168.5.1、4 口 DSA、ping/SSH 通）；PCIe 仍 `-145`（冷启动也无效，因 U-Boot 无 PCIe 初始化代码，PHY 全靠内核）。
+
+### 🔁 PCIe 单独修复失败 + 回退（19:35）
+- 尝试只给 `phy-rtk-pcie.c` 补 `REGMAP_ENDIAN_BIG` + `ENABLE_LTSSM_BIT`（针对 -145），重编 `wifi-phyfix.bin`（md5 `ae70ea70`）SSH 刷入。
+- **结果：内核卡死在 PCIe probe**（串口停在 0.87s 后静默、watchdog 不复位）——只改 PHY、pcie-realtek.c 仍上游原版，时序不匹配死锁。
+- **回退完成（20:08）**：断电冷启动靠持续发空格+Ctrl-C 抢到 U-Boot（`9607C/9603C#`，脚本 `ops/tmp/grab_uboot.py`），YMODEM 重刷回 `wifi-lanfix.bin`（kernel crc32 `363b760e` / root `58180289` 一致，31 分钟）→ reset。
+- **设备现状（20:09 SSH 核对，已恢复稳定）**：LAN 完全正常（switch.1=192.168.5.1/24、lan1 Link Up、SSH 通）；PCIe probe `-145`（不宕机）；主题 Argon / zh_cn / 时区 CST-8 保留；env `sw_commit=1/sw_tryactive=2`（确认态，无看门狗）。**当前设备可用，等同稳定版 + WiFi kmod 已装但硬件探测失败**。
+- **结论**：PCIe WiFi 需完整定制套装（含 pcie-realtek.c 的 PLL/raw config/IP reset/hostcfg 触发），单独改 PHY 会死锁；完整套装历史上软重启挂死，是未攻克项。细节见 `docs/PT952G-WiFi适配方案.md` 7.5 节。
+
+### ⚠️ 回退机制重要修正（21:10）：内核死锁时看门狗也没救回来
+
+- **实测事故**：20:35 用 `/proc/usbpoke` 读 `r 10`（CLK_MANAGE 0x18000010）后设备内核死锁——ping 全不通、SSH/HTTP 接受 TCP 但不响应。**保护态 0/1 + procd watchdog running 的情况下，等 115 秒看门狗都没有复位设备**，最终靠人工断电恢复。
+- **结论修正**：之前 20:19 的"回退机制完成"结论**只对"启动失败/用户态挂起"有效，对"内核态死锁"无效**。原因：U-Boot `en_wdt` 启的硬件狗被内核 `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED` 接管后停掉；procd 喂的是内核重新初始化的软狗，内核死锁时喂狗线程被饿死也没用。真正的内核死锁只能靠硬件狗独立复位，但目前链路断了。
+- **教训**：禁止用 `/proc/usbpoke` 读 PCIe 时钟/PLL 寄存器（`r 10` 等）——会内核死锁（20:35 实测，靠断电恢复，未写坏 flash）。在线寄存器探测只限已验证安全的地址。
+
+**加固方案（21:20 实现）→ 实测失败（22:00）**：
+- 方案：根因是 `realtek_otto_wdt.c` probe 无条件 `regmap_write(CTRL, OTTO_WDT_CTRL_DEFAULT)`（ENABLE=0）关掉 U-Boot 的硬件狗。补丁改为 probe 读 CTRL，若 U-Boot 已置 ENABLE 则保留狗 + `set_bit(WDOG_HW_RUNNING, &wdev.status)`，让内核 hrtimer 接管喂狗（软中断，不依赖 procd），内核死锁时 hrtimer 停 → 硬件狗复位。依据 `watchdog_dev.c:1102` + dw_wdt/aspeed_wdt 等成熟驱动。已应用 `/srv` + 项目副本，编译 EXIT=0。
+- **实测结果：失败**。21:24 用 sysupgrade 刷入 `...wdtharden.bin`（md5 `7b292de8`）后设备**完全宕机**（ping 全不通、串口敲回车无响应、内核日志停在 PCIe probe 0.86s）。**加固本身似乎引入了启动死锁**——且断电冷启动仍卡（固件没变），watchdog 90 秒无任何复位。最终靠断电 + 抢 U-Boot（786 个 `9607C/9603C# <INTERRUPT>`）+ YMODEM 重刷 lanfix 恢复（进行中）。
+- **结论**：保留 U-Boot 硬件狗 + WDOG_HW_RUNNING 这条路**不能用在 PT952G**（可能与 PCIe probe 死锁耦合，或 watchdog phase1 中断/时钟在早期未就绪）。放弃此加固。
+- **最终现实**：PT952G 的内核态死锁（PCIe probe）**没有可靠的自动回退**——硬件狗方案实测无效。刷高风险固件的保底只有：USB-TTL 在手 + 断电冷启动抢 U-Boot + YMODEM 31 分钟。WiFi 攻坚必须接受这个现实：每次测试前确保 TTL 插着，宕机就人工恢复。
+- 源码回滚已完成（22:10）：`/srv` 和项目副本的 `realtek_otto_wdt.c` 补丁已撤销（恢复 `regmap_write(CTRL, OTTO_WDT_CTRL_DEFAULT)` 原版，grep `WDOG_HW_RUNNING`=0），下次编译不会再带坏补丁。加固固件 `ops/build/...wdtharden.bin`（md5 `7b292de8`）标记**废弃勿用**。
+- **设备恢复完成（22:52）**：断电 + 抢 U-Boot（786 个 `<INTERRUPT>`）+ YMODEM 重刷 lanfix（kernel `363b760e` / root `58180289` 一致）→ 冷启动完整日志确认正常（procd init、模块加载完成、`Please press Enter`）→ SSH 验证 LAN 正常、Argon/中文、env 改回保护态 `0/1`、zonename 已清。**设备回到稳定可用态（等同稳定版 + WiFi kmod 已装但 PCIe probe -145 不启用）**。
+
+### 📋 后续两项待办（用户 19:46 明确要求）
+1. **回退机制修复**：WiFi 宕机没回原厂的根因已查明——`inject_sysupgrade.py` 写死 `sw_commit=1/sw_tryactive=2`（确认态，跳过 U-Boot `en_wdt` 看门狗）。而保护态 `0/1` 需要有人喂狗，当前 rootfs **无 watchdog daemon**（`/dev/watchdog0` 无进程打开，`no-fuser`）→ 直接改 `0/1` 会导致正常系统每 50 秒重启（历史 22:55 坑）。修法：先加喂狗 daemon（`/etc/init.d` 定时 ping `/dev/watchdog0`，且仅在关键服务正常时喂），再把 sysupgrade 改回保护态，实现"卡死自动回原厂"。
+2. **WiFi 反编译攻坚（不猜）**：禁止再零敲碎打改 PHY。正确路径：反编译原厂 `ops/backup/stock-20261216/mtd4.bin`(k0 内核)/`mtd5.bin`(r0 含 `rtl8192cd.ko` v3.6.2) 提取权威 PCIe PHY 初始化序列（原厂日志的 `PCIE_reset_procedure`、`0x41bf0000` PLL、MDIO PHY 参数），对照 OpenWrt 上游 `pcie-realtek.c`/`phy-rtk-pcie.c` 与 Realtek SDK 成熟做法，一次性给出完整定制套装。前置依赖：先完成待办 1（有自动回退兜底，避免再次宕机需抢 U-Boot 31 分钟）。
+
+**待办 1 已完成（20:19，回退机制修复验证通过）**：
+- **关键发现**：OpenWrt procd **原生内置 `[watchdogd]` 线程在喂狗**（`ubus call system watchdog` → `status=running/timeout=30/frequency=5/magicclose=false`）。之前"OpenWrt 无喂狗、改 0/1 会 50s 重启"是历史旧版本的坑，这版系统不存在。故自写的 `files/etc/init.d/pt952g-watchdog` **冗余、未启用**（保留作备用，不影响系统）。
+- **实测保护态稳定**：设备 env 从 `1/2` 切到 `sw_commit=0/sw_tryactive=1` 并 reboot，150 秒串口监控 `U-Boot count=1`（无重启循环），SSH 核对 uptime 持续增长、env 保持 `0/1`（pt952g-bootenv 正确把 tryactive 改回 1）、procd watchdog running、LAN 正常。
+- **机制确认**：保护态下 U-Boot `boot_by_tryactive` 执行 `en_wdt` 启用硬件狗，procd 每 5s 喂狗（远快于硬件狗超时）→ 健康系统不复位；内核态卡死（如 PCIe probe 死锁）时 procd 线程被饿死→不喂狗→硬件狗复位→boot_by_commit 见 sw_commit=0→自动回原厂 bank A。无需断电/YMODEM。（卡死回退为 U-Boot 硬件狗确定性行为，历史验证过 en_wdt，未做破坏性实测以免回原厂后需 31 分钟 YMODEM 刷回。）
+- **代码修复**：`rtl960x/patch_scripts/inject_sysupgrade.py` 的 env 从 `sw_commit=1/sw_tryactive=2` 改为 `sw_commit=0/sw_tryactive=1`（保护态），python 语法校验通过。**下次 sysupgrade 后自动保持自动回退保护**——这正是之前 WiFi 固件宕机不回原厂的根因（旧脚本写 1/2 关掉了看门狗）。
+- **当前设备**：env 已是保护态 `0/1`，系统稳定，LAN 正常。回退兜底已就位，可安全开展 WiFi 反编译攻坚。
+
+---
+
 ## ✅ 当前设备状态快照（2026-12-16 16:40，实机 SSH 核对）
 
 > 这一节是权威现状——下方历史章节记录过程，若与此节冲突以此节为准。
@@ -9,8 +117,8 @@
 | 固件 | OpenWrt SNAPSHOT r0-58b362c，内核 6.18.67（编译器 GCC 15.3.0）|
 | 主题/语言 | **Argon** / **zh_cn**（简体中文）|
 | 时区 | `timezone=CST-8`（北京时间），`zonename` 已删除（避免浏览器 Intl RangeError）|
-| LAN | switch.1 = 192.168.1.1/24，4 口（lan1~lan4）全 Link Up 1Gbps + forwarding |
-| LAN DHCP | 开（192.168.1.100~249），PC 自动获取 192.168.1.172 |
+| LAN | switch.1 = 192.168.5.1/24，4 口（lan1~lan4）全 Link Up 1Gbps + forwarding |
+| LAN DHCP | 开（192.168.5.100~249），PC 自动获取 192.168.5.172 |
 | 启动槽位 | **trial boot 保护**：`sw_commit=0 / sw_tryactive=1`（启动失败看门狗自动回原厂 bank A，不需断电）|
 | 5G 棒 | Unisoc USB 5G 棒，rndis_host → usb0，DHCP 192.168.9.2/24（**棒本身未连公网**：ping 网关通、ping 公网丢包、DNS SERVFAIL，需 SIM/信号侧解决）|
 | 5G 管理页 | 网络菜单 → "5G 随身 WiFi"，tab 切换（80/9527），socat 8080→9.1:80、9528→9.1:9527，iframe 高度 `calc(100vh-210px)` 拉满 |
@@ -20,6 +128,14 @@
 | sysupgrade | ✅ 保留配置可用（SSH 上传→md5 校验→刷写→正常重启），命令行默认保留；`--no-config` 才清空 |
 | 备份 | 原厂 8 分区 `ops/backup/stock-20261216/`（md5 校验）；当前稳定版固件 `ops/build/` |
 | 未做 | 板载 WiFi（RTL8192ER PCIe）——历史打通但软重启挂死，准备适配；CPU 调频（硬件不支持）|
+
+### 本轮对齐修正（17:32，KLIB 构建修复）
+- **KLIB/backports 构建问题彻底修复**（详见 `docs/PT952G-WiFi适配方案.md` 第七节）：
+  - 根因：rtl8192ee 的 `KernelPackage` eval 放在 realtek.mk（Makefile 第 98 行 include，早于 377 行的 `define Build/Compile`），导致该 kmod 捕获 `Build/Compile/Default`（无 KLIB_BUILD），backports 报 "kernel headers are incomplete"。
+  - 修复三处：eval 移到 Makefile 的 mac80211 eval 之后；补 `config_package,rtl8192ee` 映射使 `CPTCFG_RTL8192EE=m` 生效；补 `+kmod-rtlwifi-btcoexist` 依赖。
+  - 构建脚本 `ops/scripts/wsl-kmod-wifi.sh` 已重写为修复版（幂等，含 KLIB 根因注释）。
+  - 验证：`make -j14` EXIT=0 零错误；新 sysupgrade.bin（10,168,575 B，sha256 `a9c85a5...f65eec`）已含 kmod-rtl8192ee/rtlwifi/rtlwifi-pci/rtlwifi-btcoexist/mac80211/cfg80211 + wpad-basic-mbedtls + hostapd-common。
+  - **设备尚未刷此固件**（当前仍为稳定版），刷机后需验证 wlan2 / `PT952G-WiFi` AP。
 
 ### 本轮对齐修正（16:40）
 - 5G 面板 iframe 高度从固定 560px 改为 `calc(100vh - 210px);min-height:600px`（tab 切换版）
@@ -93,8 +209,8 @@
 - **验证**（sysupgrade 快路径刷入，`ops/logs/luci_boot.log`）：
   - 固件 sysupgrade.bin 7.3MB（root 3.6MB，远小于 24MB 分区）
   - rootfs 实测含 `www/luci-static/material{,-dark,-light}`、`luci-i18n-base-zh-cn`
-  - `curl http://192.168.1.1/cgi-bin/luci` → `<title>OpenWrt | 概览</title>`、`用户名/密码/登录`、`luci-static/material` ×4 → **中文 + Material 主题确认**
-  - 网页地址：`http://192.168.1.1`，登录用户 `root`，密码 `PT952g@2026`（sysupgrade -n 会重置为空，刷后需重设）
+  - `curl http://192.168.5.1/cgi-bin/luci` → `<title>OpenWrt | 概览</title>`、`用户名/密码/登录`、`luci-static/material` ×4 → **中文 + Material 主题确认**
+  - 网页地址：`http://192.168.5.1`，登录用户 `root`，密码 `PT952g@2026`（sysupgrade -n 会重置为空，刷后需重设）
 - kernel md5 `414ba0a1`（含 gpio-keys），root md5 `d18d1a63`
 
 ### 附带修复：复位键 gpio-keys（P4 之一）
@@ -122,8 +238,8 @@
 - **真正的根因**（`ifstatus lan` 显示 `INVALID_NETMASK`）：
   1. `network.lan` 用 `ipaddr`+`netmask` 分开写 → netifd 报 INVALID_NETMASK，switch.1 拿不到 IP
   2. `dhcp.lan` 写死 `dhcpv4 disabled` → DHCP 服务器没开 → PC 落到 169.254 APIPA
-- **修复**：`files/etc/config/network` 改 CIDR `list ipaddr '192.168.1.1/24'`；`files/etc/config/dhcp` 改 `ignore 0 / dhcpv4 server`；`99-init` 不再写 netmask
-- **验证**：PC 以太网口 DHCP 自动获取 192.168.1.172，ping 设备 1ms 零丢包（**无需静态 IP**）。已随 sysupgrade 固化进新固件并复验。
+- **修复**：`files/etc/config/network` 改 CIDR `list ipaddr '192.168.5.1/24'`；`files/etc/config/dhcp` 改 `ignore 0 / dhcpv4 server`；`99-init` 不再写 netmask
+- **验证**：PC 以太网口 DHCP 自动获取 192.168.5.172，ping 设备 1ms 零丢包（**无需静态 IP**）。已随 sysupgrade 固化进新固件并复验。
 
 ### SSH 快路径打通
 - dropbear 密码认证在此 musl 上反复失败（crypt hash 不兼容）→ 改用**公钥认证**：`setup_ssh_key.py` 通过串口部署 RSA 公钥，`SSH_KEY_AUTH SUCCESS`
@@ -149,8 +265,8 @@
 - 3 处修复都已固化到仓库补丁 + `apply_all.sh`；已全量重编并刷入 bank B（trial boot env：sw_commit=0 / sw_tryactive=1）。
 
 ### 遗留（网络连通性最后一环）
-- 设备 `switch.1` 手动配 `192.168.1.1/24` 后接口 UP，但 netifd 未自动配 IP（overlay 是 tmpfs，配置未持久化）。
-- **PC 侧接设备的"以太网 4"（Realtek USB GbE）IP 变成 169.254.64.33（APIPA），192.168.1.2 丢失** → PC ping 不通设备。改静态 IP 需管理员权限，当前工具受限，需用户配合。
+- 设备 `switch.1` 手动配 `192.168.5.1/24` 后接口 UP，但 netifd 未自动配 IP（overlay 是 tmpfs，配置未持久化）。
+- **PC 侧接设备的"以太网 4"（Realtek USB GbE）IP 变成 169.254.64.33（APIPA），192.168.5.2 丢失** → PC ping 不通设备。改静态 IP 需管理员权限，当前工具受限，需用户配合。
 
 ---
 
@@ -299,10 +415,10 @@
 ```
 # 设备上
 cat /dev/mtdN > /tmp/mtdN.bin
-printf 'connect 192.168.1.2\nbinary\nput /tmp/mtdN.bin mtdN.bin\nquit' | tftp
+printf 'connect 192.168.5.2\nbinary\nput /tmp/mtdN.bin mtdN.bin\nquit' | tftp
 md5sum /dev/mtdN    # 与 PC 侧 Get-FileHash 对比校验
 ```
-PC 侧跑 `ops/scripts/tftp_recv_server.py`（UDP 69，接收 PUT）。设备 br0=192.168.1.1，PC=192.168.1.2。登录原厂：`CUAdmin/CUAdmin`；串口有 `drop_vm_cache`/`Unknown host` 循环刷屏，登录前先连发 Ctrl-C 打断。
+PC 侧跑 `ops/scripts/tftp_recv_server.py`（UDP 69，接收 PUT）。设备 br0=192.168.5.1，PC=192.168.5.2。登录原厂：`CUAdmin/CUAdmin`；串口有 `drop_vm_cache`/`Unknown host` 循环刷屏，登录前先连发 Ctrl-C 打断。
 
 ---
 

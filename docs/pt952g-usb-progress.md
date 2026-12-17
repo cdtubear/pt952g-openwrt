@@ -1,10 +1,14 @@
 # PT952G USB 打通工程 · 进度归档
 
-> 更新时间：2026-12-15 00:45（第 15 版已烧入，等待启动验证；中断号根因见 **第十节**）
+> ## 📌 当前状态（2026-12-17 11:10，下方为历史记录）
+> - **USB host 驱动已彻底打通**：2026-12-17 修复回归（此前 config.seed 只有 rndis/cdc 协议、漏编 kmod-usb2/core/ohci，导致 5G "网络设备不存在"）。`usbfix` 固件实测 `usbcore`/`ehci`/`ohci` 全加载、重插 5G 后 `usb0` 生成、DHCP 拿 `192.168.9.2`、ping 网关通。
+> - **5G 冷启动晚到 = 设备物理特性，软件无解**：4 种手段实测无效，冷启动后需物理重插一次，非 bug。
+> - **勘误**：下方"已确认放弃 WiFi（板上无 radio）"是 12-15 的早期误判——后来发现是板载 RTL8192ER PCIe WiFi，已于 12-17 打通（见 `PT952G-WiFi适配方案.md`）。LED 仍未做（缺 GPIO 映射）。
+> - 权威当前进度见仓库根 `README.md` 与 `PROGRESS-变更文档同步记录.md`。
+
+> 历史更新时间：2026-12-15 00:45（第 15 版已烧入，等待启动验证；中断号根因见 **第十节**）
 > 设备：友华 PT952G，板号 `PT936G REV1.0`，RTL9607C subtype 08 rev A（4 核 MIPS 大端，SPI-NAND 256MB）
-> 文档位置：本文件与同目录文档均已纳入 `pt952g-openwrt` 仓库 `docs/` 目录
-> 目标：**USB 口可用**，插 USB 5G 上网棒（RNDIS/NCM）上网，其余 LAN 口做下游
-> 已确认放弃：WiFi（板上无 radio）、LED（交换机 LED 引擎闭源）
+> 目标：USB 口可用，插 USB 5G 上网棒（RNDIS/NCM）上网，其余 LAN 口做下游
 
 ---
 
@@ -34,7 +38,7 @@
 
 - **4 个 LAN 口 DSA 打通**，按丝印反序命名：
   `lan1` = 最右"1-千兆"，`lan2` = 3-百兆，`lan3` = 2-百兆，`lan4` = 最左"4-百兆"（WAN / switch.2 / VLAN2 / DHCP）
-- **没有 br-lan**：LAN 是 DSA 端口组 `switch.1`，`192.168.1.1/24` 直接配在 `switch.1` 上
+- **没有 br-lan**：LAN 是 DSA 端口组 `switch.1`，`192.168.5.1/24` 直接配在 `switch.1` 上
 - **内核 + rootfs 写 NAND 银行 B**：k1 `0x2b80000`、rootfs `0x3380000`，U-Boot 默认从 B 启动；**原厂 k0/r0 从未写入**（可随时回退）
 - **ext4 overlay 持久化**：jffs2 在这颗 SPI-NAND 上必然 `error -77`，改用 ext4
   - `fstools` 补丁 `100-mtd-identify-ext4.patch`
@@ -285,7 +289,7 @@ U-Boot 里 `setenv sw_commit 0` + `saveenv` + `reset`，或回写 `mtd1.bin` / `
 | 条码 | `XT0189YH0000534` |
 | 系统 | `Linux PT952G 6.18.67` |
 | 网口 | `eth0 / lan1..lan4 / lo / switch / switch.1 / switch.2` |
-| LuCI | `192.168.1.1`，`root` / `pt952g123` |
+| LuCI | `192.168.5.1`，`root` / `pt952g123` |
 | 串口 | `COM16` 115200 8N1 |
 
 ### 分区表
@@ -442,7 +446,7 @@ SWAP_IO_SPACE 的结论不受影响（`HcPeriodicStart` 半字现象、驱动读
 
 ### 10. 误判记录（避免重复踩）
 
-- **`ping 192.168.1.1` 在本机不可信**：`192.168.1.77` / `192.168.1.200` 这类不存在的地址同样"通"，是本机 TUN 代理假应答。第 12 版我曾据此宣称 "LAN 已恢复"，实际当时内核已 panic。**判断设备状态只能用串口日志 / 真实协议流量。**
+- **`ping 192.168.5.1` 在本机不可信**：`192.168.5.77` / `192.168.5.200` 这类不存在的地址同样"通"，是本机 TUN 代理假应答。第 12 版我曾据此宣称 "LAN 已恢复"，实际当时内核已 panic。**判断设备状态只能用串口日志 / 真实协议流量。**
 - **不要把"寄存器读回 0"当成"写不进"**：先确认操作寄存器基址（`base + CAPLENGTH`），否则读到的是保留区。
 - 读 `0x18021000`（控制器 #1 CAPLENGTH）会把系统读死（串口不再响应）——#1 的 PHY/时钟没上电，别去碰。
 - `files-6.18` 的拷贝**先于**补丁应用：被现有补丁改过的内核文件不能放进 `files-6.18`，否则补丁上下文被冲掉报 `patch failed`。
@@ -460,7 +464,7 @@ DSA: tree 0 setup
 rtl960x-switch: Link is Up - 1Gbps/Full - flow control off
 ```
 
-PC 侧 `ping 192.168.1.1` 0 ms 通，LAN 数据面正常。
+PC 侧 `ping 192.168.5.1` 0 ms 通，LAN 数据面正常。
 
 ### 5. 结论与后续
 
@@ -770,8 +774,8 @@ rootfs 3 670 020 B（`ea2fd8e0`）一次完整烧写的分段实测：
 结果：
 
 - 原厂固件启动日志出现 `IPv4+IPv6 both bridge`、`total 1 vlan values` 等 LAN 建桥动作，最终到 `login:`；
-- **电脑侧（Realtek USB GbE，DHCP 已启用）自动拿到 `192.168.1.2/24`，默认网关 `192.168.1.1`** —— 这个租约只可能来自原厂固件的 DHCP 服务，说明 DISCOVER/OFFER/REQUEST/ACK 四个包**双向都过了线**；
-- **ARP 也解出来了**：`192.168.1.1 → 34-E7-1C-83-63-8C`（本机 MAC），二层双向正常。
+- **电脑侧（Realtek USB GbE，DHCP 已启用）自动拿到 `192.168.5.2/24`，默认网关 `192.168.5.1`** —— 这个租约只可能来自原厂固件的 DHCP 服务，说明 DISCOVER/OFFER/REQUEST/ACK 四个包**双向都过了线**；
+- **ARP 也解出来了**：`192.168.5.1 → 34-E7-1C-83-63-8C`（本机 MAC），二层双向正常。
 
 结论：
 

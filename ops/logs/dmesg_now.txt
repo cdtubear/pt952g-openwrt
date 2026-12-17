@@ -1,0 +1,271 @@
+﻿dmesg
+[    0.000000] Linux version 6.18.67 (root@DESKTOP-19OFO0L) (mips-openwrt-linux-musl-gcc (OpenWrt GCC 15.3.0 toolchain-357d8dbb03) 15.3.0, GNU ld (GNU Binutils) 2.46.1) #0 SMP Wed Dec 16 00:07:22 2026
+[    0.000000] printk: legacy bootconsole [early0] enabled
+[    0.000000] CPU0 revision is: 0001a120 (MIPS interAptiv (multi))
+[    0.000000] Realtek RTL9607C subtype 08 rev A (6537) SoC with 256 MB
+[    0.000000] Adding initrd info from environment
+[    0.000000] MIPS: machine is YHTC PT952G
+[    0.000000] earlycon: ns16550a0 at MMIO 0x18002000 (options '115200n8')
+[    0.000000] printk: legacy bootconsole [ns16550a0] enabled
+[    0.000000] Initrd not found or empty - disabling initrd
+[    0.000000] OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+[    0.000000] VPE topology {2,2} total 4
+[    0.000000] Primary instruction cache 64kB, VIPT, 4-way, linesize 32 bytes.
+[    0.000000] Primary data cache 32kB, 4-way, PIPT, no aliases, linesize 32 bytes
+[    0.000000] MIPS secondary cache 256kB, 8-way, linesize 32 bytes.
+[    0.000000] Zone ranges:
+[    0.000000]   Normal   [mem 0x0000000000000000-0x000000000fffffff]
+[    0.000000]   HighMem  empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000000000-0x000000000fffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000000000000-0x000000000fffffff]
+[    0.000000] percpu: Embedded 12 pages/cpu s19152 r8192 d21808 u49152
+[    0.000000] pcpu-alloc: s19152 r8192 d21808 u49152 alloc=12*4096
+[    0.000000] pcpu-alloc: [0] 0 [0] 1 [0] 2 [0] 3 
+[    0.000000] Kernel command line: console=ttyS0,115200 earlycon reboot=cold
+[    0.000000] printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
+[    0.000000] Dentry cache hash table entries: 32768 (order: 5, 131072 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 16384 (order: 4, 65536 bytes, linear)
+[    0.000000] Writing ErrCtl register=00000000
+[    0.000000] Readback ErrCtl register=00000000
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 65536
+[    0.000000] mem auto-init: stack:off, heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=32, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+[    0.000000] rcu: Hierarchical RCU implementation.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 10 jiffies.
+[    0.000000] RCU Tasks Trace: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.000000] NR_IRQS: 256
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+[    0.000000] rtl83xx-clk: initialized, CPU 950 MHz, MEM 600 MHz (16 Bit DDR3), LXB 200 MHz
+[    0.000000] No 'frequency' property in DT, using default.
+[    0.000000] clocksource: realtek_otto_timer: mask: 0xfffffff max_cycles: 0xfffffff, max_idle_ns: 38225208801 ns
+[    0.000002] sched_clock: 28 bits at 3125kHz, resolution 320ns, wraps every 42949672800ns
+[    0.009343] Calibrating delay loop... 632.01 BogoMIPS (lpj=3160064)
+[    0.136091] pid_max: default: 32768 minimum: 301
+[    0.151000] Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.159218] Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.184810] rcu: Hierarchical SRCU implementation.
+[    0.190260] rcu: 	Max phase no-delay instances is 1000.
+[    0.197782] smp: Bringing up secondary CPUs ...
+[    0.204287] Primary instruction cache 64kB, VIPT, 4-way, linesize 32 bytes.
+[    0.204324] Primary data cache 32kB, 4-way, PIPT, no aliases, linesize 32 bytes
+[    0.204337] MIPS secondary cache 256kB, 8-way, linesize 32 bytes.
+[    0.204448] CPU1 revision is: 0001a120 (MIPS interAptiv (multi))
+[    0.225605] Counter synchronization [CPU#0 -> CPU#1]: passed
+[    0.263912] Primary instruction cache 64kB, VIPT, 4-way, linesize 32 bytes.
+[    0.263953] Primary data cache 32kB, 4-way, PIPT, no aliases, linesize 32 bytes
+[    0.263966] MIPS secondary cache 256kB, 8-way, linesize 32 bytes.
+[    0.264037] CPU2 revision is: 0001a120 (MIPS interAptiv (multi))
+[    0.304512] Counter synchronization [CPU#0 -> CPU#2]: passed
+[    0.341922] Primary instruction cache 64kB, VIPT, 4-way, linesize 32 bytes.
+[    0.341953] Primary data cache 32kB, 4-way, PIPT, no aliases, linesize 32 bytes
+[    0.341965] MIPS secondary cache 256kB, 8-way, linesize 32 bytes.
+[    0.342045] CPU3 revision is: 0001a120 (MIPS interAptiv (multi))
+[    0.363208] Counter synchronization [CPU#0 -> CPU#3]: passed
+[    0.399168] smp: Brought up 1 node, 4 CPUs
+[    0.405834] Memory: 244044K/262144K available (9657K kernel code, 661K rwdata, 2080K rodata, 1288K init, 247K bss, 16720K reserved, 0K cma-reserved, 0K highmem)
+[    0.427772] posixtimers hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.436282] futex hash table entries: 1024 (32768 bytes on 1 NUMA nodes, total 32 KiB, linear).
+[    0.451920] pinctrl core: initialized pinctrl subsystem
+[    0.460987] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.468051] rtl960x-usb: phy replay scheduled
+[    0.473372] thermal_sys: Registered thermal governor 'step_wise'
+[    0.473732] FPU Affinity set after 12640 emulations
+[    0.510179] usbcore: registered new interface driver usbfs
+[    0.516458] usbcore: registered new interface driver hub
+[    0.522599] usbcore: registered new device driver usb
+[    0.531088] clocksource: Switched to clocksource realtek_otto_timer
+[    0.547813] NET: Registered PF_INET protocol family
+[    0.553617] IP idents hash table entries: 4096 (order: 3, 32768 bytes, linear)
+[    0.562953] tcp_listen_portaddr_hash hash table entries: 512 (order: 0, 4096 bytes, linear)
+[    0.572376] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.581100] TCP established hash table entries: 2048 (order: 1, 8192 bytes, linear)
+[    0.589692] TCP bind hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    0.597825] TCP: Hash tables configured (established 2048 bind 2048)
+[    0.605772] MPTCP token hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    0.614318] UDP hash table entries: 256 (order: 2, 14336 bytes, linear)
+[    0.621827] UDP-Lite hash table entries: 256 (order: 2, 14336 bytes, linear)
+[    0.630816] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.637289] PCI: CLS 0 bytes, default 32
+[    0.643700] workingset: timestamp_bits=14 max_order=16 bucket_order=2
+[    0.668148] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    0.674768] jffs2: version 2.2 (NAND) (SUMMARY) (ZLIB) (LZMA) (RTIME) (CMODE_PRIORITY) (c) 2001-2006 Red Hat, Inc.
+[    0.696744] Serial: 8250/16550 driver, 2 ports, IRQ sharing disabled
+[    0.738379] brd: module loaded
+[    0.755875] rtl960x-gmac 18012000.ethernet eth0: RTL960X GMAC [mem 0x18012000-0x18013fff] irq 24
+[    0.766685] i2c_dev: i2c /dev entries driver
+[    0.772460] rtl960x-usb: controller waiting for phy
+[    0.772988] rtl960x-usb: controller waiting for phy
+[    0.779948] NET: Registered PF_INET6 protocol family
+[    0.794068] Segment Routing with IPv6
+[    0.798258] In-situ OAM (IOAM) with IPv6
+[    0.802880] NET: Registered PF_PACKET protocol family
+[    0.809479] 8021q: 802.1Q VLAN Support v1.8
+[    0.863335] printk: legacy console [ttyS0] disabled
+[    0.869280] 18002000.uart: ttyS0 at MMIO 0x18002000 (irq = 26, base_baud = 12500000) is a 16550A
+[    0.879288] printk: legacy console [ttyS0] enabled
+[    0.890033] printk: legacy bootconsole [early0] disabled
+[    0.902187] printk: legacy bootconsole [ns16550a0] disabled
+[    0.916864] spi-nand spi0.0: ESMT SPI NAND was found.
+[    0.922720] spi-nand spi0.0: 256 MiB, block size: 128 KiB, page size: 2048, OOB size: 64
+[    0.932196] 10 fixed-partitions partitions found on MTD device spi0.0
+[    0.939407] Creating 10 MTD partitions on "spi0.0":
+[    0.944929] 0x000000000000-0x0000000c0000 : "boot"
+[    0.952766] 0x0000000c0000-0x0000000e0000 : "u-boot-env"
+[    0.962042] 0x0000000e0000-0x000000100000 : "u-boot-env2"
+[    0.969212] 0x000000100000-0x000000c00000 : "config"
+[    0.986346] 0x000000c00000-0x000001400000 : "k0"
+[    0.999310] 0x000001400000-0x000002b80000 : "r0"
+[    1.026046] 0x000002b80000-0x000003380000 : "k1"
+[    1.038813] 0x000003380000-0x000004b00000 : "rootfs"
+[    1.064640] mtd: setting mtd7 (rootfs) as root device
+[    1.072484] 1 squashfs-split partitions found on MTD device rootfs
+[    1.079420] 0x0000036e0000-0x000004b00000 : "rootfs_data"
+[    1.087262] 0x000004b00000-0x000007b00000 : "osgi"
+[    1.133818] 0x000007b00000-0x00000fb00000 : "app"
+[    1.291684] rtl960x-switch 1b000000.ethernet-switch: configuring for fixed/internal link mode
+[    1.302073] rtl960x-switch 1b000000.ethernet-switch: Link is Up - 1Gbps/Full - flow control off
+[    1.311559] rtl960x-switch 1b000000.ethernet-switch lan4 (uninitialized): PHY [1b000000.ethernet-switch:user_mii:01] driver [Generic PHY] (irq=POLL)
+[    1.329712] rtl960x-switch 1b000000.ethernet-switch lan3 (uninitialized): PHY [1b000000.ethernet-switch:user_mii:02] driver [Generic PHY] (irq=POLL)
+[    1.347560] rtl960x-switch 1b000000.ethernet-switch lan2 (uninitialized): PHY [1b000000.ethernet-switch:user_mii:03] driver [Generic PHY] (irq=POLL)
+[    1.365707] rtl960x-switch 1b000000.ethernet-switch lan1 (uninitialized): PHY [1b000000.ethernet-switch:user_mii:04] driver [Generic PHY] (irq=POLL)
+[    1.382478] rtl960x-gmac 18012000.ethernet eth0: entered promiscuous mode
+[    1.390170] DSA: tree 0 setup
+[    1.395630] input: keys as /devices/platform/keys/input/input0
+[    1.402969] clk: Disabling unused clocks
+[    1.408842] check access for rdinit=/init failed: -2, ignoring
+[    2.961074] rtl960x-usb: phy run start, ip_sel=00000002 new=00000010
+[    2.968188] rtl960x-usb: ip_sel=44003887
+[    2.972586] rtl960x-usb: new_ip_sel 00000010 -> 22000030
+[    2.978508] rtl960x-usb: usb3_phy_ctrl 18000000 -> 00000000
+[    2.989728] rtl960x-usb: port @212a4 ext=140300 ext+00=f002cc11 +08=00010000 +0c=00000000 +10=306a306a utmi=00100000
+[    3.001500] rtl960x-usb: ext+10 306a306a -> 306a304a
+[    3.033088] rtl960x-usb: 0/36 reg=f4 utmi=9b3f0000
+[    3.092540] rtl960x-usb: 9/36 reg=e0 utmi=e33e0200
+[    3.152001] rtl960x-usb: 18/36 reg=f0 utmi=fc3f0200
+[    3.211602] rtl960x-usb: 27/36 reg=e0 utmi=253e0000
+[    3.265151] rtl960x-usb: port done, utmi=9b3f0000
+[    3.291520] rtl960x-usb: readback f4=9b e0=e3 e7=91
+[    3.306991] rtl960x-usb: hcreset OK after 0ms, usbcmd=00080b00 usbsts=00001000
+[    3.315065] rtl960x-usb: ehci[21200]=01000010
+[    3.319921] rtl960x-usb: ehci[21204]=00001111
+[    3.324809] rtl960x-usb: ehci[21208]=0000a016
+[    3.329663] rtl960x-usb: ehci[2120c]=00000000
+[    3.334543] rtl960x-usb: ehci[21210]=00080b00
+[    3.339395] rtl960x-usb: ehci[21214]=00001000
+[    3.344270] rtl960x-usb: ehci[21218]=00000000
+[    3.349128] rtl960x-usb: ehci[2121c]=00000000
+[    3.353997] rtl960x-usb: ehci[21220]=00000000
+[    3.358852] rtl960x-usb: phy run done
+[    3.363031] rtl960x-usb: phy ready, continuing controller probe
+[    3.363031] rtl960x-usb: phy ready, continuing controller probe
+[    3.363299] ohci-platform 18020200.usb: Generic Platform OHCI controller
+[    3.369743] ehci-platform 18021200.usb: EHCI Host Controller
+[    3.376403] ohci-platform 18020200.usb: new USB bus registered, assigned bus number 1
+[    3.383876] ehci-platform 18021200.usb: new USB bus registered, assigned bus number 2
+[    3.390405] ohci-platform 18020200.usb: irq 29, io mem 0x18020200
+[    3.414657] ehci-platform 18021200.usb: irq 29, io mem 0x18021200
+[    3.441069] ehci-platform 18021200.usb: USB 2.0 started, EHCI 1.00
+[    3.448307] usb usb2: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 6.18
+[    3.457561] usb usb2: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    3.465640] usb usb2: Product: EHCI Host Controller
+[    3.471121] usb usb2: Manufacturer: Linux 6.18.67 ehci_hcd
+[    3.477249] usb usb2: SerialNumber: 18021200.usb
+[    3.483430] hub 2-0:1.0: USB hub found
+[    3.488034] hub 2-0:1.0: 1 port detected
+[    3.494292] usb usb1: New USB device found, idVendor=1d6b, idProduct=0001, bcdDevice= 6.18
+[    3.503572] usb usb1: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    3.511644] usb usb1: Product: Generic Platform OHCI controller
+[    3.518240] usb usb1: Manufacturer: Linux 6.18.67 ohci_hcd
+[    3.524373] usb usb1: SerialNumber: 18020200.usb
+[    3.530537] hub 1-0:1.0: USB hub found
+[    3.534944] hub 1-0:1.0: 1 port detected
+[    3.541771] mtdblock: MTD device 'rootfs' is NAND, please consider using UBI block devices instead.
+[    3.553497] mtdblock: MTD device 'rootfs' is NAND, please consider using UBI block devices instead.
+[    3.565202] mtdblock: MTD device 'rootfs' is NAND, please consider using UBI block devices instead.
+[    3.576746] mtdblock: MTD device 'rootfs' is NAND, please consider using UBI block devices instead.
+[    3.598307] VFS: Mounted root (squashfs filesystem) readonly on device 31:7.
+[    3.612022] Freeing unused kernel image (initmem) memory: 1288K
+[    3.618639] This architecture does not have kernel memory protection.
+[    3.625866] Run /sbin/init as init process
+[    3.630429]   with arguments:
+[    3.633747]     /sbin/init
+[    3.636756]   with environment:
+[    3.640250]     HOME=/
+[    3.642895]     TERM=linux
+[    4.311157] random: crng init done
+[    4.809103] init: Console is alive
+[    4.813434] init: - watchdog -
+[    5.697053] kmodloader: loading kernel modules from /etc/modules-boot.d/*
+[    5.798703] gpio_button_hotplug: loading out-of-tree module taints kernel.
+[    5.807024] Error: Driver 'gpio-keys' is already registered, aborting...
+[    5.872944] SCSI subsystem initialized
+[    5.891355] usbcore: registered new interface driver usb-storage
+[    5.900247] Error: Driver 'gpio-keys' is already registered, aborting...
+[    5.972094] kmodloader: 1 module could not be probed
+[    5.977909] kmodloader: - gpio-button-hotplug - 0
+[    5.993008] init: - preinit -
+[    8.571674] rtl960x-gmac 18012000.ethernet eth0: datapath up (RX ring 1024, TX ring 2048)
+[    8.581482] rtl960x-switch 1b000000.ethernet-switch lan1: configuring for phy/internal link mode
+[   11.681200] rtl960x-switch 1b000000.ethernet-switch lan1: Link is Up - 1Gbps/Full - flow control off
+[   13.069960] mount_root: jffs2 not ready yet, using temporary tmpfs overlay
+[   13.082242] urandom-seed: Seed file not found (/etc/urandom.seed)
+[   13.842482] rtl960x-switch 1b000000.ethernet-switch lan1: Link is Down
+[   13.863376] procd: - early -
+[   13.866890] procd: - watchdog -
+[   14.711976] procd: - watchdog -
+[   14.716547] procd: - ubus -
+[   15.088611] procd: - init -
+[   16.056458] kmodloader: loading kernel modules from /etc/modules.d/*
+[   16.066718] Error: Driver 'gpio-keys' is already registered, aborting...
+[   16.245392] usbcore: registered new interface driver cdc_acm
+[   16.251816] cdc_acm: USB Abstract Control Model driver for USB modems and ISDN adapters
+[   16.263418] usbcore: registered new interface driver cdc_wdm
+[   16.292627] usbcore: registered new interface driver usbserial_generic
+[   16.300061] usbserial: USB Serial support registered for generic
+[   16.309996] usbcore: registered new interface driver cdc_ether
+[   16.319784] usbcore: registered new interface driver cdc_ncm
+[   16.385701] PPP generic driver version 2.4.2
+[   16.393252] NET: Registered PF_PPPOX protocol family
+[   16.404025] usbcore: registered new interface driver qmi_wwan
+[   16.413355] usbcore: registered new interface driver rndis_host
+[   16.425159] usbcore: registered new interface driver cdc_mbim
+[   16.454233] usbcore: registered new interface driver option
+[   16.460724] usbserial: USB Serial support registered for GSM modem (1-port)
+[   16.475992] Error: Driver 'gpio-keys' is already registered, aborting...
+[   16.572130] kmodloader: 1 module could not be probed
+[   16.577955] kmodloader: - gpio-button-hotplug - 0
+[   17.058265] urngd: v1.0.2 started.
+[   70.197477] rtl960x-gmac 18012000.ethernet eth0: datapath up (RX ring 1024, TX ring 2048)
+[   70.212928] rtl960x-switch 1b000000.ethernet-switch lan1: configuring for phy/internal link mode
+[   70.224360] switch: port 1(lan1) entered blocking state
+[   70.230314] switch: port 1(lan1) entered disabled state
+[   70.236388] rtl960x-switch 1b000000.ethernet-switch lan1: entered allmulticast mode
+[   70.245175] rtl960x-gmac 18012000.ethernet eth0: entered allmulticast mode
+[   70.270289] rtl960x-switch 1b000000.ethernet-switch lan1: entered promiscuous mode
+[   70.395645] rtl960x-switch 1b000000.ethernet-switch lan2: configuring for phy/internal link mode
+[   70.412251] switch: port 2(lan2) entered blocking state
+[   70.418281] switch: port 2(lan2) entered disabled state
+[   70.424570] rtl960x-switch 1b000000.ethernet-switch lan2: entered allmulticast mode
+[   70.460127] rtl960x-switch 1b000000.ethernet-switch lan2: entered promiscuous mode
+[   70.522270] rtl960x-switch 1b000000.ethernet-switch lan3: configuring for phy/internal link mode
+[   70.537605] switch: port 3(lan3) entered blocking state
+[   70.543853] switch: port 3(lan3) entered disabled state
+[   70.549913] rtl960x-switch 1b000000.ethernet-switch lan3: entered allmulticast mode
+[   70.579512] rtl960x-switch 1b000000.ethernet-switch lan3: entered promiscuous mode
+[   70.618863] rtl960x-switch 1b000000.ethernet-switch lan4: configuring for phy/internal link mode
+[   70.633569] switch: port 4(lan4) entered blocking state
+[   70.639775] switch: port 4(lan4) entered disabled state
+[   70.646249] rtl960x-switch 1b000000.ethernet-switch lan4: entered allmulticast mode
+[   70.678304] rtl960x-switch 1b000000.ethernet-switch lan4: entered promiscuous mode
+[   71.142003] switch: port 1(lan1) entered disabled state
+[   71.150177] switch: port 1(lan1) entered disabled state
+[   72.331618] rtl960x-switch 1b000000.ethernet-switch lan1: Link is Up - 1Gbps/Full - flow control off
+[   72.342223] switch: port 1(lan1) entered blocking state
+[   72.953337] jffs2: cannot read OOB for EB at 00000000, requested 8 bytes, read 8 bytes, error -77
+[   74.993045] switch: port 1(lan1) entered learning state
+[   74.999270] switch: port 1(lan1) entered forwarding state
+root@OpenWrt:~# 

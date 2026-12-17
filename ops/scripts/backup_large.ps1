@@ -1,6 +1,6 @@
 param(
     [string]$Port = 'COM16',
-    [string]$PcIP = '192.168.1.2',
+    [string]$PcIP = '192.168.5.2',
     [string]$Specs = 'mtd4:60,mtd5:150,mtd6:60,mtd7:150',
     [string]$LogFile = 'D:\project\laipu\pt952g-openwrt\ops\logs\backup.log'
 )

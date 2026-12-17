@@ -1,0 +1,49 @@
+#!/bin/sh
+# PT952G: format rootfs_data (mtd8) as ext4 on first boot.
+# jffs2 on this SPI-NAND always fails with `cannot read OOB ... error -77`
+# once data has been written (erase only helps the first, empty mount).
+# fstools (patched 100-mtd-identify-ext4.patch) detects ext4 magic 0xef53
+# and mount_root.c mounts it via mount_overlay(); we only need the partition
+# to actually carry an ext4 superblock before mount_root runs.
+# This hook (79_*) runs before 80_mount_root's do_mount_root().
+
+pt952g_ext4_prepare() {
+	local dev=/dev/mtdblock8
+	[ -e "$dev" ] || return 0
+
+	# ext4 superblock magic 0xEF53 at byte offset 0x438 (1080); little-endian
+	# bytes read back as "53 ef" -> "53ef".
+	local magic
+	magic=$(dd if="$dev" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	if [ "$magic" = "53ef" ] || [ "$magic" = "ef53" ]; then
+		return 0   # already ext4
+	fi
+
+	# Locate mkfs.ext4 (preinit PATH may be minimal).
+	local MKFS=$(command -v mkfs.ext4 2>/dev/null)
+	[ -z "$MKFS" ] && [ -x /usr/sbin/mkfs.ext4 ] && MKFS=/usr/sbin/mkfs.ext4
+	[ -z "$MKFS" ] && [ -x /rom/usr/sbin/mkfs.ext4 ] && MKFS=/rom/usr/sbin/mkfs.ext4
+	[ -z "$MKFS" ] && { echo "pt952g: mkfs.ext4 not found, skip ext4 format" >/dev/console; return 0; }
+
+	# CRITICAL: mtdblock8 reports a larger size than the real mtd8 partition
+	# (NAND mtdblock over-reports by ~400KB). Letting mkfs.ext4 use the whole
+	# block device writes past the partition end -> "short write / I/O error".
+	# Derive the true block count from /proc/mtd (hex size) in 1K blocks, with
+	# a small safety margin (32 blocks = 32KB).
+	local mtd_size_hex blocks
+	mtd_size_hex=$(awk '/"rootfs_data"/ {print $2; exit}' /proc/mtd 2>/dev/null)
+	if [ -n "$mtd_size_hex" ]; then
+		blocks=$(( (0x$mtd_size_hex / 1024) - 32 ))
+	else
+		blocks=16200   # fallback: mtd8 0x01040000 / 1024 - margin
+	fi
+	[ "$blocks" -gt 1024 ] || blocks=16200
+
+	echo "pt952g: rootfs_data magic='$magic', erasing mtd8 + mkfs.ext4 ($blocks x 1K blocks)" >/dev/console
+	/sbin/mtd erase rootfs_data >/dev/console 2>&1
+	"$MKFS" -F -q -L rootfs_data "$dev" "$blocks" >/dev/console 2>&1
+	[ $? -eq 0 ] && echo "pt952g: rootfs_data ext4 ready" >/dev/console \
+	               || echo "pt952g: WARNING mkfs.ext4 failed" >/dev/console
+}
+
+boot_hook_add preinit_main pt952g_ext4_prepare

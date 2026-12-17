@@ -15,10 +15,10 @@ function ReadS($ms) {
 }
 [void](ReadS 300)
 $m.Write("`r"); Start-Sleep -Milliseconds 400; [void](ReadS 400)
-# openssl passwd -1 -salt xyz12345 pt952g123 => $1$xyz12345$K5YMXun91bm4td6gGMp8o0
-# (previous hash from python crypt was *0 / wrong; openssl one is verified)
+# openssl passwd -5 -salt pt952gx password => $5$pt952gx$CPMe.ba7rSuSKf5y9jyfCot185/3eT.IkOajldIuoEA
+# SHA-256 crypt (same type busybox passwd uses); write full shadow line.
 # single-quoted PS string keeps $ literal; sed delimiter |
-$cmd = 'sed -i ''s|^root:.*:|root:$1$xyz12345$K5YMXun91bm4td6gGMp8o0:0:99999:7:::|'' /etc/shadow' + "`r"
+$cmd = 'sed -i ''s|^root:.*|root:$5$pt952gx$CPMe.ba7rSuSKf5y9jyfCot185/3eT.IkOajldIuoEA:0:0:99999:7:::|'' /etc/shadow' + "`r"
 $m.Write($cmd); Start-Sleep -Milliseconds 600
 $o  = ReadS 600
 Write-Output ($o -replace "`r","")

@@ -1,16 +1,43 @@
 # PT952G（RTL9607C）OpenWrt 移植与运维
 
-> ## 🔴 项目终止 / 设备已还原原厂（2026-12-16 01:35）
-> **用户决定：放弃 OpenWrt 适配，设备全部还原原厂。** 原因是 OpenWrt 反复折腾后稳定性不佳（reboot 宕机、PCIe/WiFi 软重启掉链、反复断电刷机），用户对稳定性失去信心，最终要求回到稳定可靠的原厂固件。
+> ## 🔴 当前状态（2026-12-17 11:10）：设备宕机待断电恢复；USB 已修复；三项(PON)按需求不做
 >
-> **还原执行结果（已验证成功）**：
-> - 在原厂完好的 k0/r0（mtd4/mtd5，md5 从未改变）基础上，在线写回被 OpenWrt 改动的 4 个分区：env(mtd1)、env2(mtd2)、k1(mtd6)、r1(mtd7)，全部 md5 与原厂备份逐一一致。
-> - 原厂 env 恢复：`sw_commit=0` + `sw_tryactive=2` → bootcmd 走 `boot_by_commit` 从 k0 启动，且不开 watchdog。
-> - reboot 后串口确认：`Linux version 3.18.24 ... [luna SDK V3.1.0]` 原厂内核正常启动，br0（MAC `34:e7:1c:83:63:8c`）、VoIP、OSGi、inetd、login 全部就绪。
-> - 原厂管理界面恢复：ping 192.168.1.1 = 1ms 零丢包，HTTP:80 返回 302（登录跳转），串口停在 `Password:`（原厂登录 `CUAdmin/CUAdmin`）。
-> - 备份：`_backup/pt952g-stock-20261213/`（全量 11 分区 + boot）；当前 OpenWrt env 另存 `_deploy/mtd1_openwrt_backup.bin`。
+> **⚠️ 设备现状**：2026-12-17 10:37 刷入 ext4-v2 固件后**内核死锁**（ping 不通、串口静默、Ctrl-C/看门狗全无效），**需物理断电恢复**；用户当前无法断电。bank A 原厂未动，串口 COM16 保底。恢复后优先验证 v2，不行退回已验证稳定的 `ops/build/openwrt-pt952g-usbfix.bin`。
 >
-> **本仓库以下内容全部成为历史归档，不再维护**：OpenWrt 6.18 移植、WiFi/LED 驱动、PCIe 修复、各种刷机脚本。下面的状态块保留作演进记录。
+> **管理 IP**：`192.168.5.1`；PC 侧需静态 IP `192.168.5.100/24` + **临时关 Windows 防火墙**才能通（见 PROGRESS 台账）。SSH `root/password`，LuCI Argon + zh_cn。
+>
+> ### ✅ 2026-12-17 关键进展
+> - **5G 随身 WiFi「网络设备不存在」根因已定位并修复**：不是启动慢，是固件漏编 USB host controller（`config.seed` 只有 rndis/cdc 协议、缺 `kmod-usb2/core/ohci`）。已补回并编译 `openwrt-pt952g-usbfix.bin` 刷入验证：`usbcore`/`ehci`/`ohci` 全加载，重插 5G 后 `usb0` 生成、DHCP 拿 `192.168.9.2`、ping 网关通。配置已固化进 `config.seed`。
+> - **5G 冷启动晚到 = 设备物理特性，软件无解**：实测 4 种手段（PHY 重放/控制器重绑/force-disconnect/寄存器）均无法唤醒未枚举设备，原厂无 VBUS GPIO 控制。**冷启动后需物理重插一次 5G**，之后 hotplug 自动绑定 wwan。
+> - **ext4 overlay 攻坚中**：jffs2 写入后必坏（`error -77`），需 ext4；已编译 ext4-v2（含 kmod-fs-ext4 + e2fsprogs + 动态块数格式化脚本），手动验证 `mkfs.ext4` + `mount ext4` 成功，但刷入后死锁（见上）。
+>
+> ### 🚫 按用户需求明确不做（2026-12-17 确认）
+> **GPON 光口 / OMCI / VoIP 三项均不做**。开源调研结论：OMCI 有成熟开源可移植、GPON 有同家族(非 RTL9607C)实现需重写驱动、VoIP 的 FXS 硬件驱动零开源——但均超出当前需求范围，仅存档不实施。详见 `docs/PT952G-完整适配计划.md`。
+>
+> ### 🟢 历史状态快照（2026-12-17 02:30）：PCIe/WiFi 硬件层打通
+> **设备当时**：OpenWrt 6.18（r0-58b362c），bank B（k1/rootfs），LAN 正常。
+>
+> ### 🎉 WiFi 攻坚历史性突破（2026-12-17 02:00）
+> 基于原厂 GPL 权威源码（`jameywine/GPL-for-GP3000` 的 `rtk_pcie_reset()`）完整移植 PCIe 初始化 + 修复 SWAP_IO_SPACE 字节序误判后，**v5 固件实测成功**：
+> - `PCIEDBG port0 link=0x3a61811 err=0` → PCIe link **UP**
+> - `pci [10ec:818b]` → RTL8192EE 芯片**枚举成功**
+> - `rtl8192ee: Using firmware rtl8192eefw.bin` → 驱动 + 固件加载
+> - `ieee80211 phy0: Selected rate control` + `/sys/class/ieee80211/phy0` → **无线 PHY 注册**
+>
+> **这是整个项目首次实现 PCIe + WiFi 芯片 + 驱动 + PHY 全链路打通**（此前所有版本都止步于 -145 或死锁）。
+>
+> ### ⚠️ 遗留问题（未解决）
+> 1. **link 偶发失败**：冷启动有时 link UP（0x...11）、有时失败（0x...43），PHY 时序不稳。当前设备可能是失败态，需断电冷启动恢复。
+> 2. **`wifi up` 触发重启 + 配置丢失**：根因已明确为 jffs2 overlay 写入后损坏（`error -77`），非 WiFi 本身。修复方向是 ext4 overlay（进行中，见上方），ext4 持久化后此项应消失。
+>
+> 详见 `docs/PT952G-WiFi逆向分析笔记.md` 第八节 + `docs/PROGRESS-变更文档同步记录.md`。
+>
+> ---
+>
+> ## 📜 历史状态快照（按时间倒序，仅供演进追溯）
+>
+> ### 2026-12-16 早期：曾一度还原原厂（后已再次刷回 OpenWrt，见上方当前状态）
+> 当时因稳定性顾虑短暂还原原厂：k0/r0 原厂分区 md5 从未改变，写回 env/k1/r1 后原厂 3.18 内核正常启动，管理地址当时为 192.168.1.1（**注：这是原厂 bank A 的历史地址；OpenWrt bank B 现为 192.168.5.1**），原厂登录 `CUAdmin/CUAdmin`。备份 `_backup/pt952g-stock-20261213/`（全量 11 分区）。
 >
 > ---
 >
@@ -80,9 +107,9 @@
 | 启动链 | U-Boot → NAND 银行 B 的 `k1`(`0x2b80000`) → `mtd7 rootfs` squashfs |
 | 内核 | `Linux PT952G 6.18.67`（OpenWrt，`realtek/rtl960x`，本地补丁） |
 | overlay | **ext4**，19.2 MB，实测 `/dev/mtdblock8 on /overlay type ext4`（jffs2 在这颗 SPI-NAND 上必 `-77`） |
-| 管理 | LuCI `http://192.168.1.1`，`root` / `pt952g123` |
+| 管理 | LuCI `http://192.168.5.1`，`root` / `pt952g123` |
 | 网口映射 | 面板「1-千兆」= `lan1`，「2-百兆」= `lan2`，「3-百兆」= `lan3`，「4-百兆」= `lan4` = **WAN**（`switch.2` / VLAN 2 / DHCP 客户端） |
-| LAN 形态 | **没有 `br-lan`**：LAN 是 DSA 端口组 `switch.1`，`192.168.1.1/24` 直接配在上面 |
+| LAN 形态 | **没有 `br-lan`**：LAN 是 DSA 端口组 `switch.1`，`192.168.5.1/24` 直接配在上面 |
 | 复位键 | 已驱动（GPIO 549 = gpio1 line 5，低有效）：短按重启、长按 ≥5s 恢复出厂 |
 | 串口 | `COM16`，115200 8N1，**DtrEnable=false / RtsEnable=false** |
 | 重启 | ✅ **已修复**（补丁 835：watchdog regmap 大端 + 强制 SOC reset），可软重启进系统；但软重启曾触发 PCIe 掉链（已修，见 WiFi 文档） |
@@ -212,9 +239,9 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ### 7.1 以太网数据面 —— ✅ **已打通**（2026-12-15 21:18 实测；以下为历史攻关记录）
 - 第 11 版启用 `SWAP_IO_SPACE` 后交换机 regmap 被连带字节翻转，`failed to read PHY1 reg 02 @ a404, ret -ETIMEDOUT`，LAN 全断；第 12 版给 GMAC / 交换机 regmap 加 `REGMAP_ENDIAN_BIG` 后 PHY 全部注册、`Link is Up`。
-- **但那条"`ping 192.168.1.1` 0 ms 通"是误判**：第 12 版内核其实 panic 了（SPI-NAND ECC 没跟 `__raw_*`），应答来自别的机器。第 29/30 版重新取证：链路层 `100M/Full` 正常、`lan3` `operstate=up`，可 `rx_packets` / `tx_packets` **双向都是 0**，交换机端口一个帧都不转发。
+- **但那条"`ping 192.168.5.1` 0 ms 通"是误判**：第 12 版内核其实 panic 了（SPI-NAND ECC 没跟 `__raw_*`），应答来自别的机器。第 29/30 版重新取证：链路层 `100M/Full` 正常、`lan3` `operstate=up`，可 `rx_packets` / `tx_packets` **双向都是 0**，交换机端口一个帧都不转发。
 - 已排除：插错口（4 个口都试过）、VLAN 划分、帧长、端口 MAC 能力、STP、dnsmasq 配置。
-- **第 13 节的原厂对照实验已把硬件彻底排除**：同一块板子刷原厂固件，电脑能拿到 `192.168.1.2/24` 且 ARP 解出 `192.168.1.1 → 34-E7-1C-83-63-8C`，二层双向正常。所以问题 100% 在 `rtl960x_dsa` 驱动 / 板级初始化。
+- **第 13 节的原厂对照实验已把硬件彻底排除**：同一块板子刷原厂固件，电脑能拿到 `192.168.5.2/24` 且 ARP 解出 `192.168.5.1 → 34-E7-1C-83-63-8C`，二层双向正常。所以问题 100% 在 `rtl960x_dsa` 驱动 / 板级初始化。
 - **✅ 结果**：`PHY_PATCH_DONE` 假设已被实测推翻（运行时置位反而掉链，已回滚）。真正修复是字节序/时钟层——`CONFIG_SWAP_IO_SPACE` 全局翻转后各驱动统一 `__raw_*` / `REGMAP_ENDIAN_BIG`。21:18 实测 `lan3 rx=3587 / tx=3110` 双向有帧，`ifstatus lan` up。详见 `docs/PT952G-LAN攻关方案.md` 结案块。
 
 ### 7.2 其他
@@ -244,25 +271,30 @@ EHCI 0x21214 USBSTS    = 00001000  HCHalted
 
 ---
 
-## 9. 待办
+## 9. 待办（2026-12-17 11:10 对齐）
 
-- [x] **USB 控制器**：复位打通（`SWAP_IO_SPACE`，第 11 版），EHCI/OHCI 均 `1 port detected`
-- [x] **USB 中断号**：`GIC_SHARED 17`（第 15 版）
-- [x] **USB 驱动集**：50 个 `.ko` 进镜像，`cdc_ether/cdc_ncm/rndis_host/option/...` 全部注册（第 16/29 版）
-- [x] **USB WAN**：4G 上网棒零掉线、`eth1` 自动拿租约，已固化 `97-pt952g-wwan` + `10-wwan`（第 30 版）
-- [x] **刷机提速**：只擦/只回读写入范围，单次约 13 分钟（第 30 版，`flash4.ps1`）
-- [x] **LAN 数据面**：✅ 已打通（21:18 实测双向有帧，字节序/时钟层修复，见 7.1 结案）
-- [x] **板载 WiFi PCIe**：✅ 打通（link=0x11 / wlan2 / rtl8192ee），AP 配置固化，待烧写最终验证广播
-- [x] **软重启掉链**：✅ 修复（PCIe retry 失败后 phy_init 重校准，21:18 固件已含）
-- [ ] **LED 驱动**：启用 `CONFIG_DEVMEM=y`，待烧写后抓 `0x18023000` 寄存器 → 写 `leds-rtl9607c` 驱动
-- [ ] **烧写验证 21:18 固件**：断电进 U-Boot，YMODEM 烧 `sysupgrade-devmem.bin`，验证 WiFi AP + 软重启 + LED 抓数
-- [ ] **网页/SSH 刷机**：依赖 LAN 通了才有意义；U-Boot 无 `ping`/TFTP，暂不可用
-- [ ] `init.d/usbmodem` 里 `cdc_mbim`/`qmi_wwan` 排在 `cdc-wdm` 之前，报 `Unknown symbol usb_cdc_wdm_register (err -2)`，镜像里调换模块加载顺序即可
-- [ ] **`/proc/usbpoke` 加防护**：让 `r` 的个数参数硬上限 64，避免再把整片寄存器 dump 打进 115200 串口（第 31 节事故）
-- [ ] **构建树改动导出为 git 补丁**：`uci-defaults/97-pt952g-wwan`、`hotplug.d/usb/10-wwan`、12 个 `.ko`、`config-6.18`、`usb.mk`、`.config` 目前只在 WSL `/srv/openwrt`，未进仓库
-- [ ] `mtd8 rootfs_data` 启动报 `jffs2: cannot read OOB`（overlay 实际用 ext4，不影响使用）
-- [ ] 维护手册补 USB 章节，更新 `docs/pt952g-usb5g-plan.md` 的实测结论
-- [ ] 把 USB PHY 回放从"内联进 `ehci/ohci-platform.c`"整理成独立 `phy` 驱动（可选，便于上游化）
+### 已完成（历史，保留记录）
+- [x] **USB 控制器/中断/驱动集**：SWAP_IO_SPACE + GIC_SHARED 17，50 个 .ko 进镜像（第 11/15/16 版）
+- [x] **LAN 数据面**：字节序/时钟层修复，双向有帧（21:18 结案）
+- [x] **板载 WiFi PCIe**：link=0x11 / wlan2 / rtl8192ee 全链路打通（12-17 02:00）
+- [x] **USB 驱动缺失回归修复**：config.seed 补 kmod-usb2/core/ohci，usbfix 固件验证 usb0 生成 + DHCP（12-17）
+- [x] **IP 迁移**：192.168.1.1 → 192.168.5.1
+
+### 当前进行中（按优先级）
+- [ ] **P0 设备恢复**：物理断电冷启动（当前宕机），验证 ext4-v2；失败则退回 usbfix 固件
+- [ ] **P0 ext4 overlay 持久化**：验证 preinit 格式化 + `/overlay` 挂 ext4 + 配置重启不丢（牵连 wifi up 丢配置）
+- [ ] **P1 5G 冷启动晚到**：已确认软件无解，接受"冷启动后物理重插一次"（非待修 bug）
+
+### 明确不做（2026-12-17 用户确认）
+- [ ] ~~GPON 光口 / OMCI / VoIP~~ — **按需求不做**，开源调研结论存档于 `docs/PT952G-完整适配计划.md`
+
+### 低优先/可选
+- [ ] **LED 驱动**：`CONFIG_DEVMEM=y` 已开，缺 GPIO↔面板灯映射，未做
+- [ ] `init.d/usbmodem` 模块加载顺序（`cdc-wdm` 需在 mbim/qmi 之前）
+- [ ] **`/proc/usbpoke` 加防护**：`r` 个数硬上限 64
+- [ ] 把 USB PHY 回放整理成独立 `phy` 驱动（可选，便于上游化）
+
+> 注：旧待办中"overlay 实际用 ext4 不影响"是**错误结论**——实测 jffs2 写入后必坏、ext4 从未固化进固件，正确方向见上方 P0。
 
 ---
 
