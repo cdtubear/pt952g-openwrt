@@ -11,15 +11,25 @@ echo "== apply_all: OpenWrt=$OW repo=$REPO =="
 
 # --- 1. Board DTS, device definition, config seed -------------------------
 cp "$REPO/rtl960x/rtl9603_yhtc_pt952g.dts" "$KDIR/dts/"
-cat "$REPO/rtl960x/device.mk" >> "$KDIR/image/rtl960x.mk"
+# Idempotent device definition: only append if not already present. Re-running
+# apply_all on an already-patched tree previously appended device.mk twice,
+# producing a stitched line ("TARGET_DEVICES += yhtc_pt952gdefine Device/...")
+# and `empty variable name` at prereq. (2026-12-17)
+if ! grep -q '^define Device/yhtc_pt952g' "$KDIR/image/rtl960x.mk"; then
+  printf '\n' >> "$KDIR/image/rtl960x.mk"
+  tr -d '\r' < "$REPO/rtl960x/device.mk" >> "$KDIR/image/rtl960x.mk"
+fi
 # strip CR so kconfig/defconfig parse every symbol (seed may be CRLF on Windows)
 tr -d '\r' < "$REPO/rtl960x/config.seed" > "$OW/.config"
 
 # --- 1b. Argon LuCI theme (not in main luci feed) -------------------------
 # Argon is the only user-facing theme. Clone pinned source into package/ so
 # defconfig can resolve CONFIG_PACKAGE_luci-theme-argon=y on a fresh tree.
-if [ ! -d "$OW/package/luci-theme-argon/Makefile" ]; then
+if [ ! -f "$OW/package/luci-theme-argon/Makefile" ]; then
   echo "== cloning luci-theme-argon =="
+  # A previous partial clone may leave a non-empty dir without Makefile;
+  # remove it first so git clone does not abort on re-run.
+  rm -rf "$OW/package/luci-theme-argon"
   git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git \
     "$OW/package/luci-theme-argon"
 fi
@@ -235,5 +245,14 @@ python3 "$REPO/rtl960x/patch_scripts/inject_sysupgrade.py" \
 mkdir -p "$OW/files"
 cp -a "$REPO/files/." "$OW/files/"
 chmod +x "$OW/files/etc/uci-defaults/"* "$OW/files/etc/hotplug.d/usb/"* "$OW/files/etc/init.d/"* 2>/dev/null || true
+
+# --- 9. ext4 overlay build-id --------------------------------------------
+# A content hash of the things that determine the rootfs_data layout / overlay
+# logic. 79_pt952g_ext4_overlay compares this against the U-Boot env record;
+# a mismatch (i.e. a newly flashed image) forces ONE reformat of mtd8, so the
+# ext4 overlay never silently falls back to tmpfs after sysupgrade.
+BUILD_ID=$(cat "$REPO/rtl960x/config.seed" "$REPO/files/lib/preinit/79_pt952g_ext4_overlay" 2>/dev/null | md5sum | cut -c1-16)
+echo "$BUILD_ID" > "$OW/files/etc/pt952g-overlay-build-id"
+echo "== apply_all: overlay build-id=$BUILD_ID =="
 
 echo "== apply_all: done =="

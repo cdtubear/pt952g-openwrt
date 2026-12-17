@@ -1,33 +1,38 @@
 #!/bin/sh
-# PT952G: format rootfs_data (mtd8) as ext4 ONCE per partition layout, then
-# never touch it again. jffs2 on this SPI-NAND always fails (`error -77`).
-# fstools (100-mtd-identify-ext4.patch) detects ext4 and mount_root mounts it.
+# PT952G: format rootfs_data (mtd8) as ext4 when needed, then leave it alone.
+# jffs2 on this SPI-NAND always fails (`error -77`); fstools
+# (100-mtd-identify-ext4.patch) detects ext4 and mount_root mounts it.
 # This hook (79_*) runs before 80_mount_root's do_mount_root().
 #
 # Detection history (2026-12-17):
 #  - dd magic on mtdblock8 -> reads zeros UNRELIABLE.
 #  - mount -t ext4 probe -> fails at preinit (module/timing).
-#  - plain env flag -> breaks after sysupgrade when mtd8 size changes.
-#  - FINAL: env flag stores the mtd8 SIZE; reformat only when size changes.
-#    (sysupgrade shifts the mtdsplit rootfs_data boundary, so size mismatch
-#     reliably means "fresh partition that needs ext4 formatting").
+#  - env flag + mtd size -> broke after sysupgrade: squashfs size changed but
+#    rootfs_data size stayed identical, so it wrongly skipped reformat and
+#    fstools fell back to tmpfs (config lost).
+#  - FINAL: env flag stores an overlay BUILD_ID (hash baked into the image).
+#    A newly flashed image has a different build-id -> reformat mtd8 once.
+#    Normal reboots keep the same build-id -> data persists.
 
 pt952g_ext4_prepare() {
 	local dev=/dev/mtdblock8
 	[ -e "$dev" ] || return 0
 
-	local size_hex mtd_size
+	local size_hex mtd_size build_id
 	size_hex=$(awk '/"rootfs_data"/ {print $2; exit}' /proc/mtd 2>/dev/null)
 	[ -n "$size_hex" ] || return 0
 	mtd_size=$((0x$size_hex))
 
-	# Skip if env flag is set AND the recorded size matches current partition.
-	if [ -x /usr/sbin/fw_printenv ] || [ -x /sbin/fw_printenv ]; then
-		local done size_rec
+	# Build-id baked into the read-only rootfs by apply_all.sh.
+	build_id=$(cat /etc/pt952g-overlay-build-id 2>/dev/null | tr -d '[:space:]')
+
+	# Skip only when env flag is set AND the recorded build-id matches.
+	if [ -n "$build_id" ] && { [ -x /usr/sbin/fw_printenv ] || [ -x /sbin/fw_printenv ]; }; then
+		local done id_rec
 		done=$(fw_printenv pt952g_ext4_done 2>/dev/null | sed 's/^[^=]*=//')
-		size_rec=$(fw_printenv pt952g_ext4_size 2>/dev/null | sed 's/^[^=]*=//')
-		if [ "$done" = "1" ] && [ "$size_rec" = "$mtd_size" ]; then
-			echo "pt952g: rootfs_data ext4 ready (size=$mtd_size), keeping data" >/dev/console
+		id_rec=$(fw_printenv pt952g_ext4_bid 2>/dev/null | sed 's/^[^=]*=//')
+		if [ "$done" = "1" ] && [ "$id_rec" = "$build_id" ]; then
+			echo "pt952g: ext4 overlay ready (bid=$build_id), keeping data" >/dev/console
 			return 0
 		fi
 	fi
@@ -42,13 +47,14 @@ pt952g_ext4_prepare() {
 	local blocks=$(( (mtd_size / 1024) - 32 ))
 	[ "$blocks" -gt 1024 ] || blocks=16200
 
-	echo "pt952g: (re)formatting mtd8 size=$mtd_size -> mkfs.ext4 ($blocks x 1K)" >/dev/console
+	echo "pt952g: (re)format mtd8 (size=$mtd_size bid=$build_id) mkfs.ext4 $blocks x 1K" >/dev/console
 	/sbin/mtd erase rootfs_data >/dev/console 2>&1
 	"$MKFS" -F -q -L rootfs_data "$dev" "$blocks" >/dev/console 2>&1
 	if [ $? -eq 0 ]; then
 		fw_setenv pt952g_ext4_done 1 >/dev/console 2>&1
 		fw_setenv pt952g_ext4_size "$mtd_size" >/dev/console 2>&1
-		echo "pt952g: ext4 ready, flags set (size=$mtd_size)" >/dev/console
+		fw_setenv pt952g_ext4_bid "$build_id" >/dev/console 2>&1
+		echo "pt952g: ext4 ready, flags set" >/dev/console
 	else
 		echo "pt952g: WARNING mkfs.ext4 failed" >/dev/console
 	fi

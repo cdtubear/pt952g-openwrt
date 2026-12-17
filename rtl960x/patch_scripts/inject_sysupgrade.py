@@ -62,6 +62,15 @@ pt952g_do_upgrade() {
 	fw_setenv sw_commit 0 || return 1
 	fw_setenv sw_tryactive 1 || return 1
 
+	# Force the ext4 overlay to be re-created on first boot of the new image.
+	# rootfs_data (mtd8) holds the old image's ext4 superblock; after a
+	# sysupgrade the squashfs size may change (mtdsplit boundary shifts) or the
+	# data may be stale, but the recorded pt952g_ext4_size can stay identical,
+	# so 79_pt952g_ext4_overlay would wrongly skip formatting and fstools would
+	# fall back to tmpfs (losing all config). Setting done=0 forces one reformat
+	# after flashing; normal reboots afterwards keep the flag=1 and persist.
+	fw_setenv pt952g_ext4_done 0 2>/dev/null
+
 	# mtd write auto-erases first; squashfs goes at the head of rootfs and the
 	# kernel creates rootfs_data (ext4 overlay) from the remaining tail.
 	mtd write "$kernel" k1 || return 1
