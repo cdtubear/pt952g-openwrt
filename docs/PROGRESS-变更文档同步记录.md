@@ -2,8 +2,9 @@
 
 ## 📌 当前总览（2026-12-17 18:45，读本文档先看这里）
 
-- **设备状态**：✅ **正常运行**，4G 棒（ZTE `19d2:0581` RNDIS）稳定连接：eth1=`192.168.10.100`、wwan up、**经带电 USB HUB**。当前固件 `ops/build/openwrt-pt952g-4g-exfat.bin`（md5 `928c7f6f`，build-id `7876aedf`）。ext4 overlay 保留；5gpanel 网页已删；WiFi/PCIe 已移除。
+- **设备状态**：✅ **正常运行**，4G 棒（ZTE `19d2:0581` RNDIS）稳定连接：eth1=`192.168.10.100`、wwan up、**经带电 USB HUB**。当前固件 `ops/build/openwrt-pt952g-4g-exfat.bin`（md5 `2b27d3c3`，build-id `ad5935cc`）。ext4 overlay 保留；5gpanel 网页已删；WiFi/PCIe 已移除；双 U 盘（exFAT+vfat）自动挂载读写正常。
 - **✅ U 盘/SD 卡支持（18:45）**：HUB 上插的 SD 卡（`346d:5678` Speed SD 3.1，62.9GB）是 **exFAT** 格式，原固件无 exFAT 驱动→内核见 `/dev/sdb1` 但挂载不了。补齐：`config.seed` 加 `kmod-fs-exfat`+`blkid`；`hotplug.d/block/10-usb-mount` 自动挂载 exfat/vfat/ext4 分区到 `/mnt/usb-<dev>`；`init.d/pt952g-usb-mount` 开机兜底（block 事件早于脚本就绪时补挂）。**实测**：开机自动挂 `/dev/sdb1`→`/mnt/usb-sdb1`（exfat rw，58.6G），miui zip 4.15GB 等文件全读到，写入测试成功且跨刷机保留，4G 不受影响。
+- **✅ 双 U 盘 vfat 支持（18:55）**：第二个 U 盘（`048d:1234` Disk 2.0，Armbian boot 分区）是 vfat，初缺驱动挂载报 `No such device`。补 `kmod-fs-vfat`+`nls cp936/cp950/utf8`（固件 ko：fat/vfat/nls_*）。实测两个盘开机自动挂载、读写含中文文件名全通过：exFAT 盘 58.6G、vfat 盘 382M（`/mnt/usb-sdb1`、`/mnt/usb-sdc1`）。注：U 盘另一 btrfs 分区（Armbian rootfs）未挂载，如需可加 `kmod-fs-btrfs`。
 - **⚠️ 公网仍不通（18:20 全量测试确认）**：棒子 WebUI API 查得 SIM IMSI=`460113426164491`（联通卡已识别）、`modem_main_state=modem_init_complete`，但 **`network_type=No Service`、`ppp_status=ppp_disconnected`**——棒子搜不到移动信号/未注册网络。属 SIM/信号侧问题，非适配问题（光猫侧路由/DNS/NAT 全对）。详见 `docs/test-reports/2026-12-17-4G插卡后全量测试报告.md`（27 项实测）。
 - **✅ 删除 5G 随身 WiFi 网页（18:10）**：用户要求删掉 5G 面板。删除整个 `luci-app-5gpanel` package（菜单/JS tab 版/socat 转发服务/uci-defaults/ACL）+ `config.seed` 的 `luci-app-5gpanel`/`socat` + `ops/scripts/wsl-add-5gpanel.sh`。4G 棒无 Web 管理页需代理，socat 仅服务 5gpanel 故一并删。固件 squashfs 验证：5gpanel 残留 0、socat 残留 0、LuCI/Argon/zh_cn 保留。
 - **✅ 新增开机 WWAN 绑定兜底 `pt952g-wwan-bind`（18:10）**：刷机后发现 eth1 在开机 22.9s 注册早于 netifd/hotplug 就绪，hotplug "add" 事件丢失 → wwan 无 device（NO_DEVICE）。加轻量兜底服务（rc.local 启动，轮询 90s 检测 usbnet→绑定+ifup，**不 rebind/reset USB 控制器**，避免重蹈 5G 守护脚本 rebind 打断设备的覆辙）。**验证**：刷机后开机 uptime=70s，兜底日志 `bound wwan to eth1 (boot fallback)` → wwan up、eth1 IP、网关通，全程无手动干预。
